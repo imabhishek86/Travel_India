@@ -4,6 +4,7 @@ import Home from './pages/Home';
 import LocationDetails from './pages/LocationDetails';
 import TravelTimeline from './pages/TravelTimeline';
 import Premium from './pages/Premium';
+import PaymentHistory from './pages/PaymentHistory';
 
 function App() {
   return (
@@ -15,6 +16,7 @@ function App() {
             When MongoDB is added, this should be updated to /location/:locationId */}
         <Route path="/location/details" element={<LocationDetails />} />
         <Route path="/premium" element={<Premium />} />
+        <Route path="/payment-history" element={<PaymentHistory />} />
       </Routes>
     </BrowserRouter>
   );
