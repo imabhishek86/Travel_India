@@ -32,6 +32,11 @@ const isSameLocation = (locA, locB) => {
 };
 
 import { DEFAULT_DEMO_LOCATIONS, parseVisitDate } from '../data/locations';
+import {
+  MEMORIES_STORAGE_KEY,
+  MEMORIES_CHANGE_EVENT,
+  getAllMemories,
+} from '../utils/memoryStorage';
 
 // Component to handle map clicks
 const MapClickHandler = ({ onMapClick }) => {
@@ -389,6 +394,28 @@ const Map = () => {
     };
   }, []);
 
+  const [memoriesAddedCount, setMemoriesAddedCount] = useState(() => getAllMemories().length);
+
+  useEffect(() => {
+    const syncMemoriesCount = (event) => {
+      if (
+        !event ||
+        event.type === MEMORIES_CHANGE_EVENT ||
+        !event.key ||
+        event.key === MEMORIES_STORAGE_KEY
+      ) {
+        setMemoriesAddedCount(getAllMemories().length);
+      }
+    };
+
+    window.addEventListener('storage', syncMemoriesCount);
+    window.addEventListener(MEMORIES_CHANGE_EVENT, syncMemoriesCount);
+    return () => {
+      window.removeEventListener('storage', syncMemoriesCount);
+      window.removeEventListener(MEMORIES_CHANGE_EVENT, syncMemoriesCount);
+    };
+  }, []);
+
   // Dashboard statistics based on total dataset to preserve intended meaning
   const totalPlacesVisited = locations.length;
   const uniqueStatesCount = useMemo(() => {
@@ -496,15 +523,15 @@ const Map = () => {
       </MapContainer>
 
       {/* Travel Statistics - Preserves total counts as intended */}
-      <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[1000] bg-white/95 backdrop-blur-sm py-2.5 px-4 md:py-3 md:px-8 rounded-xl shadow-sm border border-stone-200 flex flex-row flex-wrap justify-center md:flex-nowrap items-center gap-x-6 gap-y-3 pointer-events-none transition-all w-[92%] md:w-auto max-w-3xl">
+      <div className="absolute top-4 left-1/2 -translate-x-1/2 md:left-auto md:right-4 md:translate-x-0 lg:left-1/2 lg:-translate-x-1/2 lg:right-auto z-[1000] bg-white/95 backdrop-blur-sm py-2 px-3 md:py-2.5 md:px-6 rounded-xl shadow-sm border border-stone-200 grid grid-cols-3 md:flex md:flex-nowrap items-center gap-2 md:gap-x-6 pointer-events-none transition-all w-[92%] md:w-auto max-w-3xl">
         
-        <div className="flex items-center gap-2.5">
-          <span className="text-xl leading-none">📍</span>
-          <div className="flex flex-col">
-            <span className="font-bold text-stone-800 text-sm md:text-base leading-none">
+        <div className="flex items-center justify-center md:justify-start gap-1.5 sm:gap-2.5 min-w-0">
+          <span className="text-base sm:text-xl leading-none shrink-0" aria-hidden="true">📍</span>
+          <div className="flex flex-col min-w-0">
+            <span className="font-bold text-stone-800 text-xs sm:text-sm md:text-base leading-none">
               {totalPlacesVisited}
             </span>
-            <span className="text-stone-500 text-[10px] md:text-[11px] font-medium uppercase tracking-wider mt-0.5 whitespace-nowrap">
+            <span className="text-stone-500 text-[9px] sm:text-[10px] md:text-[11px] font-medium uppercase tracking-wider mt-0.5 truncate">
               Places Visited
             </span>
           </div>
@@ -512,13 +539,13 @@ const Map = () => {
 
         <div className="hidden md:block w-px h-6 bg-stone-200"></div>
 
-        <div className="flex items-center gap-2.5">
-          <span className="text-xl leading-none">🇮🇳</span>
-          <div className="flex flex-col">
-            <span className="font-bold text-stone-800 text-sm md:text-base leading-none">
+        <div className="flex items-center justify-center md:justify-start gap-1.5 sm:gap-2.5 min-w-0">
+          <span className="text-base sm:text-xl leading-none shrink-0" aria-hidden="true">🇮🇳</span>
+          <div className="flex flex-col min-w-0">
+            <span className="font-bold text-stone-800 text-xs sm:text-sm md:text-base leading-none">
               {uniqueStatesCount}
             </span>
-            <span className="text-stone-500 text-[10px] md:text-[11px] font-medium uppercase tracking-wider mt-0.5 whitespace-nowrap">
+            <span className="text-stone-500 text-[9px] sm:text-[10px] md:text-[11px] font-medium uppercase tracking-wider mt-0.5 truncate">
               States Covered
             </span>
           </div>
@@ -526,13 +553,13 @@ const Map = () => {
 
         <div className="hidden md:block w-px h-6 bg-stone-200"></div>
 
-        <div className="flex items-center gap-2.5">
-          <span className="text-xl leading-none">📸</span>
-          <div className="flex flex-col">
-            <span className="font-bold text-stone-800 text-sm md:text-base leading-none">
-              0
+        <div className="flex items-center justify-center md:justify-start gap-1.5 sm:gap-2.5 min-w-0">
+          <span className="text-base sm:text-xl leading-none shrink-0" aria-hidden="true">📸</span>
+          <div className="flex flex-col min-w-0">
+            <span className="font-bold text-stone-800 text-xs sm:text-sm md:text-base leading-none">
+              {memoriesAddedCount}
             </span>
-            <span className="text-stone-500 text-[10px] md:text-[11px] font-medium uppercase tracking-wider mt-0.5 whitespace-nowrap">
+            <span className="text-stone-500 text-[9px] sm:text-[10px] md:text-[11px] font-medium uppercase tracking-wider mt-0.5 truncate">
               Memories Added
             </span>
           </div>
@@ -541,8 +568,8 @@ const Map = () => {
       </div>
 
       {/* Visited Places Counter - Reflects total places visited */}
-      <div className="absolute bottom-6 right-4 md:top-6 md:bottom-auto md:right-6 z-[1000] bg-white/95 backdrop-blur-sm px-4 py-2 rounded-lg shadow-sm border border-stone-200 flex items-center gap-2 pointer-events-none transition-all">
-        <span className="text-base leading-none">📍</span>
+      <div className="absolute bottom-6 right-4 lg:top-5 lg:bottom-auto lg:right-6 z-[1000] bg-white/95 backdrop-blur-sm px-3.5 py-2 rounded-lg shadow-sm border border-stone-200 hidden sm:flex md:hidden xl:flex items-center gap-2 pointer-events-none transition-all">
+        <span className="text-base leading-none" aria-hidden="true">📍</span>
         <span className="font-medium font-sans text-stone-800 text-[13px] tracking-wide">
           {totalPlacesVisited} {totalPlacesVisited === 1 ? 'Place' : 'Places'} Visited
         </span>

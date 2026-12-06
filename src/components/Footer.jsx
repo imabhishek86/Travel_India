@@ -14,10 +14,10 @@ const Footer = () => {
             </p>
           </div>
           
-          <div className="flex space-x-8 text-sm font-medium text-stone-600">
-            <a href="#" className="hover:text-orange-700 transition-colors">About</a>
-            <a href="#" className="hover:text-orange-700 transition-colors">Contact</a>
-            <a href="#" className="hover:text-orange-700 transition-colors">Privacy Policy</a>
+          <div className="flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm font-medium text-stone-600">
+            <a href="#" className="hover:text-orange-700 transition-colors rounded px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600">About</a>
+            <a href="#" className="hover:text-orange-700 transition-colors rounded px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600">Contact</a>
+            <a href="#" className="hover:text-orange-700 transition-colors rounded px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600">Privacy Policy</a>
           </div>
         </div>
         

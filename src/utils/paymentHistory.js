@@ -35,7 +35,14 @@ export const getPaymentHistory = () => {
       return [];
     }
 
-    return parsed.filter(isValidTransactionRecord);
+    const seenIds = new Set();
+    return parsed.filter((item) => {
+      if (!isValidTransactionRecord(item)) return false;
+      const normalizedId = item.id.trim();
+      if (seenIds.has(normalizedId)) return false;
+      seenIds.add(normalizedId);
+      return true;
+    });
   } catch (error) {
     console.error('Error reading travelMapPaymentHistory from localStorage:', error);
     return [];
@@ -68,7 +75,8 @@ export const recordDemoTransaction = ({
     id: resolvedId,
     product,
     plan,
-    amount: typeof amount === 'number' && !Number.isNaN(amount) ? amount : 99,
+    amount:
+      typeof amount === 'number' && Number.isFinite(amount) && amount >= 0 ? amount : 99,
     currency,
     paymentMethod:
       typeof paymentMethod === 'string' && paymentMethod.trim()

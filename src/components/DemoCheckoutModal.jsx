@@ -39,6 +39,7 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
   const [paymentStep, setPaymentStep] = useState('form'); // 'form' | 'processing' | 'success' | 'failure'
   const [demoReferenceId, setDemoReferenceId] = useState('');
   const processingTimerRef = useRef(null);
+  const dialogPanelRef = useRef(null);
 
   const selectedMethodLabel =
     PAYMENT_METHODS.find((method) => method.id === selectedMethod)?.label || selectedMethod;
@@ -62,6 +63,9 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
   };
 
   useEffect(() => {
+    if (dialogPanelRef.current) {
+      dialogPanelRef.current.focus();
+    }
     return () => {
       clearProcessingTimer();
     };
@@ -208,7 +212,9 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
       onClick={handleCloseModal}
     >
       <div
-        className="bg-[#faf9f6] border border-stone-200 rounded-2xl w-full max-w-xl max-h-[92vh] overflow-y-auto shadow-2xl relative my-auto"
+        ref={dialogPanelRef}
+        tabIndex={-1}
+        className="bg-[#faf9f6] border border-stone-200 rounded-2xl w-full max-w-xl max-h-[92vh] overflow-y-auto shadow-2xl relative my-auto focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Demo Banner */}
@@ -349,6 +355,8 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
                   id="demo-upi-id"
                   type="text"
                   autoComplete="off"
+                  aria-invalid={Boolean(errors.upiId)}
+                  aria-describedby={errors.upiId ? 'demo-upi-error' : 'demo-upi-hint'}
                   value={upiId}
                   onChange={(e) => {
                     setUpiId(e.target.value);
@@ -360,11 +368,11 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
                   }`}
                 />
                 {errors.upiId ? (
-                  <p className="text-xs text-red-600" role="alert">
+                  <p id="demo-upi-error" className="text-xs text-red-600" role="alert">
                     {errors.upiId}
                   </p>
                 ) : (
-                  <p className="text-xs text-stone-500">
+                  <p id="demo-upi-hint" className="text-xs text-stone-500">
                     Example demo UPI ID: <span className="font-mono text-stone-700">demo@upi</span>
                   </p>
                 )}
@@ -382,6 +390,8 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
                     id="demo-card-holder"
                     type="text"
                     autoComplete="off"
+                    aria-invalid={Boolean(errors.holderName)}
+                    aria-describedby={errors.holderName ? 'demo-card-holder-error' : undefined}
                     value={cardDetails.holderName}
                     onChange={(e) => handleCardFieldChange('holderName', e.target.value)}
                     placeholder="Demo Traveler"
@@ -390,7 +400,7 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
                     }`}
                   />
                   {errors.holderName && (
-                    <p className="text-xs text-red-600" role="alert">
+                    <p id="demo-card-holder-error" className="text-xs text-red-600" role="alert">
                       {errors.holderName}
                     </p>
                   )}
@@ -406,6 +416,8 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
                     inputMode="numeric"
                     autoComplete="off"
                     maxLength={19}
+                    aria-invalid={Boolean(errors.cardNumber)}
+                    aria-describedby={errors.cardNumber ? 'demo-card-number-error' : undefined}
                     value={cardDetails.cardNumber}
                     onChange={(e) => handleCardFieldChange('cardNumber', e.target.value)}
                     placeholder="4000 0000 0000 0000"
@@ -414,7 +426,7 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
                     }`}
                   />
                   {errors.cardNumber && (
-                    <p className="text-xs text-red-600" role="alert">
+                    <p id="demo-card-number-error" className="text-xs text-red-600" role="alert">
                       {errors.cardNumber}
                     </p>
                   )}
@@ -422,7 +434,7 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5 min-w-0">
-                    <label htmlFor="demo-card-expiry" className="block text-sm font-medium text-stone-700">
+                    <label htmlFor="demo-card-expiry" className="block text-xs sm:text-sm font-medium text-stone-700">
                       Expiry Date
                     </label>
                     <input
@@ -431,6 +443,8 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
                       inputMode="numeric"
                       autoComplete="off"
                       maxLength={5}
+                      aria-invalid={Boolean(errors.expiry)}
+                      aria-describedby={errors.expiry ? 'demo-card-expiry-error' : undefined}
                       value={cardDetails.expiry}
                       onChange={(e) => handleCardFieldChange('expiry', e.target.value)}
                       placeholder="12/28"
@@ -439,14 +453,14 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
                       }`}
                     />
                     {errors.expiry && (
-                      <p className="text-xs text-red-600" role="alert">
+                      <p id="demo-card-expiry-error" className="text-xs text-red-600" role="alert">
                         {errors.expiry}
                       </p>
                     )}
                   </div>
 
                   <div className="space-y-1.5 min-w-0">
-                    <label htmlFor="demo-card-cvv" className="block text-sm font-medium text-stone-700">
+                    <label htmlFor="demo-card-cvv" className="block text-xs sm:text-sm font-medium text-stone-700">
                       Demo CVV
                     </label>
                     <input
@@ -455,6 +469,8 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
                       inputMode="numeric"
                       autoComplete="off"
                       maxLength={4}
+                      aria-invalid={Boolean(errors.cvv)}
+                      aria-describedby={errors.cvv ? 'demo-card-cvv-error' : undefined}
                       value={cardDetails.cvv}
                       onChange={(e) => handleCardFieldChange('cvv', e.target.value)}
                       placeholder="000"
@@ -463,7 +479,7 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
                       }`}
                     />
                     {errors.cvv && (
-                      <p className="text-xs text-red-600" role="alert">
+                      <p id="demo-card-cvv-error" className="text-xs text-red-600" role="alert">
                         {errors.cvv}
                       </p>
                     )}
@@ -480,6 +496,8 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
                 </label>
                 <select
                   id="demo-netbanking-bank"
+                  aria-invalid={Boolean(errors.selectedBank)}
+                  aria-describedby={errors.selectedBank ? 'demo-netbanking-error' : 'demo-netbanking-hint'}
                   value={selectedBank}
                   onChange={(e) => {
                     setSelectedBank(e.target.value);
@@ -497,11 +515,11 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
                   ))}
                 </select>
                 {errors.selectedBank ? (
-                  <p className="text-xs text-red-600" role="alert">
+                  <p id="demo-netbanking-error" className="text-xs text-red-600" role="alert">
                     {errors.selectedBank}
                   </p>
                 ) : (
-                  <p className="text-xs text-stone-500">
+                  <p id="demo-netbanking-hint" className="text-xs text-stone-500">
                     This is a visual simulation only and does not connect to any bank.
                   </p>
                 )}
@@ -624,7 +642,7 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
 
         {/* Success Screen */}
         {paymentStep === 'success' && (
-          <div className="p-5 sm:p-8 space-y-5" aria-labelledby="checkout-modal-title">
+          <div className="p-5 sm:p-7 space-y-5" aria-labelledby="checkout-modal-title">
             <div className="text-center space-y-2">
               <div className="w-14 h-14 rounded-full bg-emerald-100 border border-emerald-200 text-emerald-700 flex items-center justify-center mx-auto">
                 <svg
@@ -701,7 +719,7 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
 
         {/* Failure Screen */}
         {paymentStep === 'failure' && (
-          <div className="p-5 sm:p-8 space-y-5" aria-labelledby="checkout-modal-title">
+          <div className="p-5 sm:p-7 space-y-5" aria-labelledby="checkout-modal-title">
             <div className="text-center space-y-2">
               <div className="w-14 h-14 rounded-full bg-red-100 border border-red-200 text-red-700 flex items-center justify-center mx-auto">
                 <svg
@@ -731,6 +749,9 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
               className="bg-white border border-stone-200 rounded-xl p-4 shadow-2xs"
             >
               <dl className="grid grid-cols-2 gap-y-2.5 text-sm">
+                <dt className="text-stone-500">Product</dt>
+                <dd className="text-stone-800 font-semibold text-right">TravelMap Plus</dd>
+
                 <dt className="text-stone-500">Amount</dt>
                 <dd className="text-stone-900 font-bold font-serif text-right">₹99</dd>
 
@@ -744,7 +765,7 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
               </dl>
             </section>
 
-            <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-2.5 text-xs sm:text-sm text-red-800 text-center">
+            <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-medium text-red-800 text-center">
               Simulated failure only. No payment details were stored and no money was charged.
             </div>
 

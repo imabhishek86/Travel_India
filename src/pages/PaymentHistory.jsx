@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
@@ -41,6 +41,7 @@ const PaymentHistory = () => {
   const [sortOrder, setSortOrder] = useState('newest'); // 'newest' | 'oldest'
   const [selectedTransaction, setSelectedTransaction] = useState(null);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const detailsDialogRef = useRef(null);
 
   useEffect(() => {
     const syncHistory = (event) => {
@@ -65,6 +66,10 @@ const PaymentHistory = () => {
   useEffect(() => {
     if (!selectedTransaction) return undefined;
 
+    if (detailsDialogRef.current) {
+      detailsDialogRef.current.focus();
+    }
+
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
         setSelectedTransaction(null);
@@ -85,7 +90,10 @@ const PaymentHistory = () => {
     transactions.forEach((tx) => {
       if (tx.status === 'success') {
         successQty += 1;
-        const amt = typeof tx.amount === 'number' && !Number.isNaN(tx.amount) ? tx.amount : 99;
+        const amt =
+          typeof tx.amount === 'number' && Number.isFinite(tx.amount) && tx.amount >= 0
+            ? tx.amount
+            : 99;
         successTotal += amt;
       } else if (tx.status === 'failed') {
         failedQty += 1;
@@ -129,15 +137,15 @@ const PaymentHistory = () => {
         <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <Link
             to="/"
-            className="inline-flex items-center text-sm font-medium text-stone-500 hover:text-orange-700 transition-colors group"
+            className="inline-flex items-center text-sm font-medium text-stone-500 hover:text-orange-700 transition-colors group rounded-md px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
           >
-            <span className="mr-1.5 transform group-hover:-translate-x-1 transition-transform">←</span>
+            <span className="mr-1.5 transform group-hover:-translate-x-1 transition-transform" aria-hidden="true">←</span>
             Back to Map
           </Link>
 
           <Link
             to="/premium"
-            className="inline-flex items-center text-sm font-medium text-orange-700 hover:text-orange-800 transition-colors"
+            className="inline-flex items-center text-sm font-medium text-orange-700 hover:text-orange-800 transition-colors rounded-md px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
           >
             TravelMap Plus →
           </Link>
@@ -237,6 +245,12 @@ const PaymentHistory = () => {
               <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter transactions by status">
                 {FILTER_OPTIONS.map((option) => {
                   const isActive = statusFilter === option.id;
+                  const count =
+                    option.id === 'all'
+                      ? transactions.length
+                      : option.id === 'success'
+                        ? successfulCount
+                        : failedCount;
                   return (
                     <button
                       key={option.id}
@@ -249,7 +263,7 @@ const PaymentHistory = () => {
                           : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
                       }`}
                     >
-                      {option.label}
+                      {option.label} ({count})
                     </button>
                   );
                 })}
@@ -266,7 +280,7 @@ const PaymentHistory = () => {
                   id="payment-history-sort"
                   value={sortOrder}
                   onChange={(e) => setSortOrder(e.target.value)}
-                  className="bg-transparent text-xs sm:text-sm font-semibold text-stone-800 outline-none cursor-pointer pr-1"
+                  className="bg-transparent text-xs sm:text-sm font-semibold text-stone-800 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 cursor-pointer pr-1"
                 >
                   <option value="newest">Newest first</option>
                   <option value="oldest">Oldest first</option>
@@ -356,6 +370,7 @@ const PaymentHistory = () => {
                             e.stopPropagation();
                             setSelectedTransaction(tx);
                           }}
+                          aria-label={`View details for transaction ${tx.id}`}
                           className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-orange-700 bg-orange-50 hover:bg-orange-100 border border-orange-200 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
                         >
                           Details
@@ -402,14 +417,14 @@ const PaymentHistory = () => {
                     <button
                       type="button"
                       onClick={() => setShowClearConfirm(false)}
-                      className="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-stone-700 bg-white border border-stone-300 hover:bg-stone-50 transition-colors cursor-pointer"
+                      className="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-stone-700 bg-white border border-stone-300 hover:bg-stone-50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-400"
                     >
                       Cancel
                     </button>
                     <button
                       type="button"
                       onClick={handleConfirmClearHistory}
-                      className="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-white bg-red-600 hover:bg-red-700 transition-colors cursor-pointer"
+                      className="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-white bg-red-600 hover:bg-red-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2"
                     >
                       Confirm Clear
                     </button>
@@ -431,7 +446,9 @@ const PaymentHistory = () => {
           onClick={() => setSelectedTransaction(null)}
         >
           <div
-            className="bg-[#faf9f6] border border-stone-200 rounded-2xl w-full max-w-md max-h-[92vh] overflow-y-auto shadow-2xl relative my-auto"
+            ref={detailsDialogRef}
+            tabIndex={-1}
+            className="bg-[#faf9f6] border border-stone-200 rounded-2xl w-full max-w-md max-h-[92vh] overflow-y-auto shadow-2xl relative my-auto focus:outline-none"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="bg-orange-50 border-b border-orange-200 px-4 sm:px-6 py-2.5 flex items-center justify-between gap-2 rounded-t-2xl">
@@ -514,7 +531,7 @@ const PaymentHistory = () => {
                 <button
                   type="button"
                   onClick={() => setSelectedTransaction(null)}
-                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-orange-700 hover:bg-orange-800 transition-colors cursor-pointer"
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-orange-700 hover:bg-orange-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
                 >
                   Close
                 </button>

@@ -151,7 +151,7 @@ const TravelTimeline = () => {
                   id="timeline-sort"
                   value={sortOrder}
                   onChange={(e) => setSortOrder(e.target.value)}
-                  className="bg-transparent text-xs font-semibold text-stone-800 outline-none cursor-pointer pr-1"
+                  className="bg-transparent text-xs font-semibold text-stone-800 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 cursor-pointer pr-1"
                   aria-label="Sort timeline locations"
                 >
                   <option value="newest">Newest first</option>
@@ -276,21 +276,21 @@ const TravelTimeline = () => {
                             <button
                               type="button"
                               onClick={() => handleViewOnMap(loc)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-stone-700 bg-stone-100 hover:bg-stone-200 hover:text-stone-900 rounded-lg transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-stone-700 bg-stone-100 hover:bg-stone-200 hover:text-stone-900 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
                               aria-label={`View ${loc.name} on map`}
                             >
-                              <span>📍</span>
+                              <span aria-hidden="true">📍</span>
                               <span>View on Map</span>
                             </button>
 
                             <button
                               type="button"
                               onClick={() => handleViewDetails(loc)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-orange-700 hover:bg-orange-800 rounded-lg transition-colors shadow-2xs hover:shadow-xs cursor-pointer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-orange-700 hover:bg-orange-800 rounded-lg transition-colors shadow-2xs hover:shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
                               aria-label={`View details for ${loc.name}`}
                             >
                               <span>View Details</span>
-                              <span>→</span>
+                              <span aria-hidden="true">→</span>
                             </button>
                           </div>
                         </div>
@@ -369,21 +369,21 @@ const TravelTimeline = () => {
                             <button
                               type="button"
                               onClick={() => handleViewOnMap(loc)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-stone-700 bg-stone-100 hover:bg-stone-200 hover:text-stone-900 rounded-lg transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-stone-700 bg-stone-100 hover:bg-stone-200 hover:text-stone-900 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
                               aria-label={`View ${loc.name} on map`}
                             >
-                              <span>📍</span>
+                              <span aria-hidden="true">📍</span>
                               <span>View on Map</span>
                             </button>
 
                             <button
                               type="button"
                               onClick={() => handleViewDetails(loc)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-orange-700 hover:bg-orange-800 rounded-lg transition-colors shadow-2xs hover:shadow-xs cursor-pointer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-orange-700 hover:bg-orange-800 rounded-lg transition-colors shadow-2xs hover:shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
                               aria-label={`View details for ${loc.name}`}
                             >
                               <span>View Details</span>
-                              <span>→</span>
+                              <span aria-hidden="true">→</span>
                             </button>
                           </div>
                         </div>

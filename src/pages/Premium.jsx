@@ -142,15 +142,15 @@ const Premium = () => {
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <Link
             to="/"
-            className="inline-flex items-center text-sm font-medium text-stone-500 hover:text-orange-700 transition-colors group"
+            className="inline-flex items-center text-sm font-medium text-stone-500 hover:text-orange-700 transition-colors group rounded-md px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
           >
-            <span className="mr-1.5 transform group-hover:-translate-x-1 transition-transform">←</span>
+            <span className="mr-1.5 transform group-hover:-translate-x-1 transition-transform" aria-hidden="true">←</span>
             Back to Map
           </Link>
 
           <Link
             to="/payment-history"
-            className="inline-flex items-center text-sm font-medium text-orange-700 hover:text-orange-800 transition-colors"
+            className="inline-flex items-center text-sm font-medium text-orange-700 hover:text-orange-800 transition-colors rounded-md px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
           >
             Payment History →
           </Link>
@@ -267,7 +267,7 @@ const Premium = () => {
         )}
 
         {/* Pricing Cards Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-stretch max-w-4xl mx-auto">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-10 md:gap-8 items-stretch max-w-4xl mx-auto">
           {/* FREE PLAN */}
           <section
             aria-labelledby="plan-free-title"
@@ -444,6 +444,7 @@ const Premium = () => {
                 <button
                   key={feature.id}
                   type="button"
+                  aria-pressed={isSelected}
                   onClick={() => handleFeatureCardClick(feature)}
                   className={`text-left bg-white rounded-2xl p-5 border transition-all flex flex-col justify-between gap-4 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 ${
                     isSelected
@@ -556,7 +557,7 @@ const Premium = () => {
                     <button
                       type="button"
                       onClick={handleOpenCheckout}
-                      className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-orange-700 hover:bg-orange-800 transition-colors shadow-xs cursor-pointer"
+                      className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-orange-700 hover:bg-orange-800 active:bg-orange-900 transition-colors shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
                     >
                       Upgrade to Plus
                     </button>
@@ -603,14 +604,14 @@ const Premium = () => {
                   <button
                     type="button"
                     onClick={() => setShowResetConfirm(false)}
-                    className="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-stone-700 bg-white border border-stone-300 hover:bg-stone-50 transition-colors cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-stone-700 bg-white border border-stone-300 hover:bg-stone-50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-400"
                   >
                     Cancel
                   </button>
                   <button
                     type="button"
                     onClick={handleConfirmReset}
-                    className="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-white bg-red-600 hover:bg-red-700 transition-colors cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-white bg-red-600 hover:bg-red-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2"
                   >
                     Confirm Reset
                   </button>

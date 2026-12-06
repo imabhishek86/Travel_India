@@ -64,7 +64,7 @@ const LocationFilterPanel = (props) => {
         className={`z-[1001] font-sans transition-all duration-200 ${
           isMobileOpen
             ? 'fixed inset-x-0 bottom-0 bg-white/95 backdrop-blur-sm rounded-t-2xl border-t border-stone-200 shadow-2xl p-3.5 flex flex-col md:hidden'
-            : 'hidden md:flex flex-col absolute top-[76px] left-4 w-[280px] lg:w-[300px]'
+            : 'hidden md:flex flex-col absolute top-[76px] left-4 w-[250px] lg:w-[300px]'
         }`}
       >
         <div className={`${isMobileOpen ? '' : 'bg-white/95 backdrop-blur-sm border border-stone-200 rounded-xl shadow-md'} overflow-hidden flex flex-col`}>

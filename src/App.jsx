@@ -5,6 +5,7 @@ import LocationDetails from './pages/LocationDetails';
 import TravelTimeline from './pages/TravelTimeline';
 import Premium from './pages/Premium';
 import PaymentHistory from './pages/PaymentHistory';
+import Memories from './pages/Memories';
 
 function App() {
   return (
@@ -17,6 +18,7 @@ function App() {
         <Route path="/location/details" element={<LocationDetails />} />
         <Route path="/premium" element={<Premium />} />
         <Route path="/payment-history" element={<PaymentHistory />} />
+        <Route path="/memories" element={<Memories />} />
       </Routes>
     </BrowserRouter>
   );
