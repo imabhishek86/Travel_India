@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import Header from '../components/Header';
-import Footer from '../components/Footer';
 import AddMemoryModal from '../components/AddMemoryModal';
 import { getMemoriesByLocation, deleteMemory, resolveLocationId } from '../utils/memoryStorage';
 import {
@@ -113,9 +111,7 @@ const LocationDetailsContent = ({ locationState }) => {
       : '—';
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#faf9f6]">
-      <Header />
-      
+    <>
       <main className="flex-grow px-4 sm:px-6 py-8 md:py-12 max-w-4xl mx-auto w-full">
         {/* Back Button */}
         <button
@@ -340,9 +336,7 @@ const LocationDetailsContent = ({ locationState }) => {
           onMemorySaved={handleMemorySaved}
         />
       )}
-
-      <Footer />
-    </div>
+    </>
   );
 };
 
@@ -352,25 +346,21 @@ const LocationDetails = () => {
 
   if (!state) {
     return (
-      <div className="flex flex-col min-h-screen bg-[#faf9f6]">
-        <Header />
-        <main className="flex-grow flex flex-col items-center justify-center p-6">
-          <div className="text-center max-w-md bg-white border border-stone-200 rounded-2xl p-8 shadow-2xs">
-            <h1 className="text-2xl font-bold font-serif text-stone-800 mb-3 tracking-tight">Location Not Found</h1>
-            <p className="text-stone-600 text-sm mb-6">
-              Please select a location from the map to view its details.
-            </p>
-            <button
-              type="button"
-              onClick={() => navigate('/')}
-              className="bg-orange-700 hover:bg-orange-800 text-white px-6 py-2.5 rounded-xl text-sm font-semibold transition-colors shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
-            >
-              ← Back to Map
-            </button>
-          </div>
-        </main>
-        <Footer />
-      </div>
+      <main className="flex-grow flex flex-col items-center justify-center p-6">
+        <div className="text-center max-w-md bg-white border border-stone-200 rounded-2xl p-8 shadow-2xs">
+          <h1 className="text-2xl font-bold font-serif text-stone-800 mb-3 tracking-tight">Location Not Found</h1>
+          <p className="text-stone-600 text-sm mb-6">
+            Please select a location from the map to view its details.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="bg-orange-700 hover:bg-orange-800 text-white px-6 py-2.5 rounded-xl text-sm font-semibold transition-colors shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
+          >
+            ← Back to Map
+          </button>
+        </div>
+      </main>
     );
   }
 

@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import Header from '../components/Header';
-import Footer from '../components/Footer';
 import DemoCheckoutModal from '../components/DemoCheckoutModal';
 import PremiumGate from '../components/PremiumGate';
 import AdvancedTravelStats from '../components/AdvancedTravelStats';
@@ -134,9 +132,7 @@ const Premium = () => {
   };
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#faf9f6]">
-      <Header />
-
+    <>
       <main className="flex-grow max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-14 w-full">
         {/* Navigation Breadcrumb */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -639,9 +635,7 @@ const Premium = () => {
           onSubscriptionActivated={handleSubscriptionActivated}
         />
       )}
-
-      <Footer />
-    </div>
+    </>
   );
 };
 

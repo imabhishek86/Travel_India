@@ -1,13 +1,16 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import Header from '../components/Header';
-import Footer from '../components/Footer';
+import { useNavigate } from 'react-router-dom';
+import PageHeader from '../components/ui/PageHeader';
 import {
   PAYMENT_HISTORY_STORAGE_KEY,
   PAYMENT_HISTORY_CHANGE_EVENT,
   getPaymentHistory,
   clearDemoPaymentHistory,
 } from '../utils/paymentHistory';
+import {
+  BADGE_ACCENT_CLASS,
+  CONTAINER_NARROW_CLASS,
+} from '../styles/designTokens';
 
 const FILTER_OPTIONS = [
   { id: 'all', label: 'All' },
@@ -129,45 +132,15 @@ const PaymentHistory = () => {
   };
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#faf9f6]">
-      <Header />
-
-      <main className="flex-grow max-w-4xl mx-auto px-4 sm:px-6 py-8 md:py-12 w-full">
-        {/* Top Breadcrumbs */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-          <Link
-            to="/"
-            className="inline-flex items-center text-sm font-medium text-stone-500 hover:text-orange-700 transition-colors group rounded-md px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
-          >
-            <span className="mr-1.5 transform group-hover:-translate-x-1 transition-transform" aria-hidden="true">←</span>
-            Back to Map
-          </Link>
-
-          <Link
-            to="/premium"
-            className="inline-flex items-center text-sm font-medium text-orange-700 hover:text-orange-800 transition-colors rounded-md px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
-          >
-            TravelMap Plus →
-          </Link>
-        </div>
-
-        {/* Page Header */}
-        <header className="mb-8 border-b border-stone-200 pb-6">
-          <div className="flex flex-wrap items-center gap-2 mb-1.5">
-            <span className="text-orange-700 text-xs font-bold uppercase tracking-widest">
-              Demo Billing Records
-            </span>
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-orange-800 bg-orange-50 border border-orange-200 px-2 py-0.5 rounded-md">
-              DEMO ONLY
-            </span>
-          </div>
-          <h1 className="text-3xl sm:text-4xl font-bold font-serif text-stone-800 tracking-tight leading-tight">
-            Payment History
-          </h1>
-          <p className="text-stone-600 mt-2 text-sm sm:text-base">
-            View your TravelMap Plus demo transactions.
-          </p>
-        </header>
+    <>
+      <main className={CONTAINER_NARROW_CLASS}>
+        <PageHeader
+          eyebrow="Demo Billing Records"
+          badge={<span className={BADGE_ACCENT_CLASS}>Demo Only</span>}
+          title="Payment History"
+          description="View your TravelMap Plus demo transactions."
+          rightLinks={[{ to: '/premium', label: 'TravelMap Plus' }]}
+        />
 
         {/* Summary Metrics */}
         <section aria-label="Demo Payment Summary" className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
@@ -540,9 +513,7 @@ const PaymentHistory = () => {
           </div>
         </div>
       )}
-
-      <Footer />
-    </div>
+    </>
   );
 };
 

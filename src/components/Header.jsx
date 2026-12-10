@@ -1,83 +1,480 @@
-import React, { useState, useEffect } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '../hooks/useAuth';
+
+const PRIMARY_NAV_ITEMS = [
+  { to: '/', label: 'Home', end: true },
+  { to: '/timeline', label: 'Timeline' },
+  { to: '/timeline', label: 'My Travels', matchExactPath: false },
+  { to: '/memories', label: 'Memories' },
+];
+
+const EXPLORE_NAV_ITEMS = [
+  {
+    to: '/memory-timeline',
+    label: 'Memory Timeline',
+    description: 'Chronological stories by year & month',
+  },
+  {
+    to: '/memory-map',
+    label: 'Memory Map',
+    description: 'Pinned journeys across India',
+  },
+  {
+    to: '/memory-insights',
+    label: 'Memory Insights',
+    description: 'Travel trends & location stats',
+  },
+  {
+    to: '/memory-assistant',
+    label: 'Memory Assistant',
+    description: 'Ask questions about saved trips',
+  },
+  {
+    to: '/payment-history',
+    label: 'Payment History',
+    description: 'Demo TravelMap Plus receipts',
+  },
+  {
+    to: '/about',
+    label: 'About',
+    description: 'Our travel journal philosophy',
+  },
+];
 
 const getDesktopNavClass = ({ isActive }) =>
-  `whitespace-nowrap transition-colors font-medium text-xs lg:text-sm rounded-md px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 ${
-    isActive ? 'text-orange-700 font-semibold' : 'text-stone-600 hover:text-orange-700'
+  `whitespace-nowrap px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] ${
+    isActive
+      ? 'text-[#C92D00] bg-orange-50/90 font-semibold'
+      : 'text-stone-600 hover:text-[#292521] hover:bg-[#F3EFE6]/80'
   }`;
 
 const getMobileNavClass = ({ isActive }) =>
-  `block px-3 py-2 rounded-lg text-base font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 ${
+  `flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] ${
     isActive
-      ? 'text-orange-800 bg-orange-50/90 font-semibold'
-      : 'text-stone-700 hover:text-orange-700 hover:bg-orange-50'
+      ? 'text-[#C92D00] bg-orange-50 font-semibold'
+      : 'text-[#292521] hover:bg-[#F3EFE6]/80'
   }`;
 
 const Header = () => {
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { user, isAuthenticated, isLoading, logout } = useAuth();
 
+  const [openMenu, setOpenMenu] = useState({ type: null, path: '' });
+  const [isMobileExploreOpen, setIsMobileExploreOpen] = useState(false);
+
+  const isExploreOpen = openMenu.type === 'explore' && openMenu.path === location.pathname;
+  const isUserMenuOpen = openMenu.type === 'user' && openMenu.path === location.pathname;
+  const isMobileMenuOpen = openMenu.type === 'mobile' && openMenu.path === location.pathname;
+
+  const toggleMenu = (type) => {
+    setOpenMenu((prev) =>
+      prev.type === type && prev.path === location.pathname
+        ? { type: null, path: '' }
+        : { type, path: location.pathname }
+    );
+  };
+
+  const closeAllMenus = () => {
+    setOpenMenu({ type: null, path: '' });
+  };
+
+  const headerRef = useRef(null);
+  const exploreContainerRef = useRef(null);
+  const exploreTriggerRef = useRef(null);
+  const userMenuContainerRef = useRef(null);
+  const userMenuTriggerRef = useRef(null);
+
+  const isExploreRouteActive = EXPLORE_NAV_ITEMS.some((item) =>
+    location.pathname.startsWith(item.to)
+  );
+
+  // Close menus on outside click & Escape key
   useEffect(() => {
-    if (!isMenuOpen) return undefined;
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        setIsMenuOpen(false);
+    const handlePointerDown = (event) => {
+      if (
+        isExploreOpen &&
+        exploreContainerRef.current &&
+        !exploreContainerRef.current.contains(event.target)
+      ) {
+        setOpenMenu({ type: null, path: '' });
+      }
+
+      if (
+        isUserMenuOpen &&
+        userMenuContainerRef.current &&
+        !userMenuContainerRef.current.contains(event.target)
+      ) {
+        setOpenMenu({ type: null, path: '' });
+      }
+
+      if (
+        isMobileMenuOpen &&
+        headerRef.current &&
+        !headerRef.current.contains(event.target)
+      ) {
+        setOpenMenu({ type: null, path: '' });
       }
     };
+
+    const handleKeyDown = (event) => {
+      if (event.key !== 'Escape') return;
+      if (isExploreOpen) {
+        setOpenMenu({ type: null, path: '' });
+        exploreTriggerRef.current?.focus();
+      }
+      if (isUserMenuOpen) {
+        setOpenMenu({ type: null, path: '' });
+        userMenuTriggerRef.current?.focus();
+      }
+      if (isMobileMenuOpen) {
+        setOpenMenu({ type: null, path: '' });
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isMenuOpen]);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isExploreOpen, isUserMenuOpen, isMobileMenuOpen]);
+
+  const handleExploreKeyDown = (event) => {
+    if (!isExploreOpen) {
+      if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        setOpenMenu({ type: 'explore', path: location.pathname });
+      }
+      return;
+    }
+
+    const menuItems = Array.from(
+      exploreContainerRef.current?.querySelectorAll('[role="menuitem"]') || []
+    );
+    if (menuItems.length === 0) return;
+
+    const currentIndex = menuItems.indexOf(document.activeElement);
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      const nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % menuItems.length;
+      menuItems[nextIndex]?.focus();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      const prevIndex =
+        currentIndex <= 0 ? menuItems.length - 1 : currentIndex - 1;
+      menuItems[prevIndex]?.focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      menuItems[0]?.focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      menuItems[menuItems.length - 1]?.focus();
+    }
+  };
+
+  const handleLogout = async () => {
+    closeAllMenus();
+    await logout();
+    navigate('/login');
+  };
+
+  const handleAddMemoryClick = () => {
+    closeAllMenus();
+    if (location.pathname !== '/') {
+      navigate('/');
+      return;
+    }
+    const searchInput = document.querySelector('input[type="text"], input[type="search"]');
+    if (searchInput && typeof searchInput.focus === 'function') {
+      searchInput.focus();
+    }
+  };
+
+  const firstName = user?.name ? user.name.trim().split(/\s+/)[0] : 'Profile';
+  const avatarInitial = user?.name ? user.name.trim().charAt(0).toUpperCase() : 'T';
 
   return (
-    <header className="bg-[#faf9f6] border-b border-stone-200 sticky top-0 z-50">
+    <header
+      ref={headerRef}
+      className="bg-[#F8F6F1]/95 backdrop-blur-md border-b border-[#E9E3D9] sticky top-0 z-[1200] w-full"
+    >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between h-16 items-center gap-3">
-          {/* Logo */}
-          <div className="flex-shrink-0 flex items-center">
+        <div className="flex items-center justify-between h-14 gap-3">
+          {/* LEFT: Brand */}
+          <div className="flex items-center shrink-0">
             <Link
               to="/"
-              className="text-lg lg:text-2xl font-bold font-serif text-stone-800 tracking-tight hover:text-orange-900 transition-colors rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 whitespace-nowrap"
+              className="inline-flex items-center gap-2 group rounded-lg px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] whitespace-nowrap"
             >
-              TravelMap India
+              <span
+                className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#E64A19] to-[#C92D00] text-white flex items-center justify-center shadow-2xs group-hover:from-[#D93608] group-hover:to-[#B52800] transition-all"
+                aria-hidden="true"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z"
+                  />
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z"
+                  />
+                </svg>
+              </span>
+              <span className="text-base xl:text-lg font-bold font-serif text-[#292521] tracking-tight group-hover:text-[#C92D00] transition-colors">
+                TravelMap India
+              </span>
             </Link>
           </div>
 
-          {/* Desktop Navigation */}
-          <nav aria-label="Primary" className="hidden md:flex items-center gap-2.5 lg:gap-5">
-            <NavLink to="/" end className={getDesktopNavClass}>Home</NavLink>
-            <NavLink to="/timeline" className={getDesktopNavClass}>Timeline</NavLink>
-            <NavLink to="/timeline" className={getDesktopNavClass}>My Travels</NavLink>
-            <NavLink to="/memories" className={getDesktopNavClass}>Memories</NavLink>
-            <NavLink to="/premium" className={getDesktopNavClass}>TravelMap Plus</NavLink>
-            <NavLink to="/payment-history" className={getDesktopNavClass}>Payment History</NavLink>
-            <a
-              href="#"
-              className="whitespace-nowrap text-stone-600 hover:text-orange-700 transition-colors font-medium text-xs lg:text-sm rounded-md px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+          {/* CENTER: Primary Desktop Navigation + Explore Dropdown */}
+          <nav
+            aria-label="Primary"
+            className="hidden lg:flex items-center justify-center gap-1 xl:gap-1.5"
+          >
+            {PRIMARY_NAV_ITEMS.map((item) => (
+              <NavLink
+                key={item.label}
+                to={item.to}
+                end={Boolean(item.end)}
+                className={getDesktopNavClass}
+              >
+                {item.label}
+              </NavLink>
+            ))}
+
+            {/* Explore Dropdown */}
+            <div
+              ref={exploreContainerRef}
+              className="relative"
+              onKeyDown={handleExploreKeyDown}
             >
-              About
-            </a>
-            <button
-              type="button"
-              className="whitespace-nowrap bg-orange-700 hover:bg-orange-800 text-white px-3 lg:px-5 py-2 rounded-lg text-xs lg:text-sm font-medium transition-all shadow-sm hover:shadow cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
-            >
-              Add Memory
-            </button>
+              <button
+                ref={exploreTriggerRef}
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={isExploreOpen}
+                aria-controls="desktop-explore-menu"
+                onClick={() => toggleMenu('explore')}
+                className={`inline-flex items-center gap-1 whitespace-nowrap px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] ${
+                  isExploreOpen || isExploreRouteActive
+                    ? 'text-[#C92D00] bg-orange-50/90 font-semibold'
+                    : 'text-stone-600 hover:text-[#292521] hover:bg-[#F3EFE6]/80'
+                }`}
+              >
+                <span>Explore</span>
+                <svg
+                  className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                    isExploreOpen ? 'rotate-180' : ''
+                  }`}
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+                </svg>
+              </button>
+
+              {isExploreOpen && (
+                <div
+                  id="desktop-explore-menu"
+                  role="menu"
+                  aria-label="Explore TravelMap India"
+                  className="tm-dropdown-enter absolute left-1/2 -translate-x-1/2 mt-2.5 w-72 bg-white border border-stone-200/95 rounded-2xl shadow-[0_18px_40px_-12px_rgba(28,25,23,0.16)] p-2 z-[1300]"
+                >
+                  <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-stone-400">
+                    Journal Tools & Pages
+                  </div>
+                  <div className="space-y-0.5">
+                    {EXPLORE_NAV_ITEMS.map((item) => (
+                      <NavLink
+                        key={item.to}
+                        to={item.to}
+                        role="menuitem"
+                        onClick={closeAllMenus}
+                        className={({ isActive }) =>
+                          `block px-3 py-2 rounded-xl transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 ${
+                            isActive
+                              ? 'bg-orange-50 text-orange-900'
+                              : 'text-stone-700 hover:bg-stone-50 hover:text-stone-900'
+                          }`
+                        }
+                      >
+                        {({ isActive }) => (
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <p className={`text-sm ${isActive ? 'font-semibold' : 'font-medium'}`}>
+                                {item.label}
+                              </p>
+                              <p className="text-[11px] text-stone-500 mt-0.5">
+                                {item.description}
+                              </p>
+                            </div>
+                            {isActive && (
+                              <span
+                                className="w-1.5 h-1.5 rounded-full bg-orange-700 shrink-0"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </div>
+                        )}
+                      </NavLink>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           </nav>
 
-          {/* Mobile menu button */}
-          <div className="flex items-center md:hidden">
+          {/* RIGHT: Plus, User / Auth, Primary CTA */}
+          <div className="hidden lg:flex items-center gap-2 shrink-0">
+            <NavLink
+              to="/premium"
+              className={({ isActive }) =>
+                `whitespace-nowrap px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] ${
+                  isActive
+                    ? 'text-[#C92D00] bg-orange-50 font-semibold'
+                    : 'text-stone-600 hover:text-[#C92D00] hover:bg-orange-50/60'
+                }`
+              }
+            >
+              TravelMap Plus
+            </NavLink>
+
+            {!isLoading && (
+              <div className="flex items-center gap-1.5 pl-2 border-l border-[#E9E3D9]">
+                {isAuthenticated ? (
+                  <div ref={userMenuContainerRef} className="relative">
+                    <button
+                      ref={userMenuTriggerRef}
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded={isUserMenuOpen}
+                      aria-controls="desktop-user-menu"
+                      onClick={() => toggleMenu('user')}
+                      className="inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-full border border-[#E9E3D9] bg-white hover:border-[#D93608]/40 text-[13px] font-medium text-[#292521] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608]"
+                    >
+                      <span
+                        className="w-5 h-5 rounded-full bg-orange-100 text-[#C92D00] text-[11px] font-bold flex items-center justify-center"
+                        aria-hidden="true"
+                      >
+                        {avatarInitial}
+                      </span>
+                      <span className="max-w-[85px] truncate">{firstName}</span>
+                      <svg
+                        className={`w-3.5 h-3.5 text-stone-400 transition-transform duration-200 ${
+                          isUserMenuOpen ? 'rotate-180' : ''
+                        }`}
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                        aria-hidden="true"
+                      >
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+                      </svg>
+                    </button>
+
+                    {isUserMenuOpen && (
+                      <div
+                        id="desktop-user-menu"
+                        role="menu"
+                        aria-label="User account"
+                        className="tm-dropdown-enter absolute right-0 mt-2 w-52 bg-white border border-[#E9E3D9] rounded-2xl shadow-[0_18px_40px_-12px_rgba(41,37,33,0.16)] p-1.5 z-[1300]"
+                      >
+                        <div className="px-3 py-2 border-b border-[#F3EFE6] mb-1">
+                          <p className="text-xs font-semibold text-[#292521] truncate">
+                            {user?.name}
+                          </p>
+                          <p className="text-[11px] text-stone-500 truncate">
+                            {user?.email}
+                          </p>
+                        </div>
+                        <NavLink
+                          to="/profile"
+                          role="menuitem"
+                          onClick={closeAllMenus}
+                          className={({ isActive }) =>
+                            `block px-3 py-2 rounded-xl text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] ${
+                              isActive
+                                ? 'bg-orange-50 text-[#C92D00] font-semibold'
+                                : 'text-[#292521] hover:bg-[#F8F6F1]'
+                            }`
+                          }
+                        >
+                          Profile
+                        </NavLink>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={handleLogout}
+                          className="w-full text-left px-3 py-2 rounded-xl text-sm text-[#292521] hover:bg-red-50 hover:text-red-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608]"
+                        >
+                          Logout
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <NavLink to="/login" className={getDesktopNavClass}>
+                      Login
+                    </NavLink>
+                    <NavLink
+                      to="/register"
+                      className={({ isActive }) =>
+                        `whitespace-nowrap px-2.5 py-1.5 rounded-lg text-[13px] font-medium border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] ${
+                          isActive
+                            ? 'bg-orange-50 border-[#D93608]/50 text-[#C92D00] font-semibold'
+                            : 'bg-white border-[#E9E3D9] text-[#292521] hover:border-[#D93608]/50 hover:text-[#C92D00]'
+                        }`
+                      }
+                    >
+                      Register
+                    </NavLink>
+                  </>
+                )}
+              </div>
+            )}
+
             <button
               type="button"
-              onClick={() => setIsMenuOpen(!isMenuOpen)}
-              className="text-stone-600 hover:text-orange-700 p-2 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
-              aria-label={isMenuOpen ? 'Close menu' : 'Open menu'}
-              aria-expanded={isMenuOpen}
+              onClick={handleAddMemoryClick}
+              className="whitespace-nowrap bg-gradient-to-r from-[#E64A19] to-[#C92D00] hover:from-[#D93608] hover:to-[#B52800] text-white px-3.5 py-1.5 rounded-xl text-[13px] font-semibold transition-all duration-150 shadow-xs hover:shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] focus-visible:ring-offset-2"
+            >
+              + Add Memory
+            </button>
+          </div>
+
+          {/* Mobile / Tablet Hamburger Button */}
+          <div className="flex items-center gap-2 lg:hidden">
+            <button
+              type="button"
+              onClick={handleAddMemoryClick}
+              className="bg-gradient-to-r from-[#E64A19] to-[#C92D00] hover:from-[#D93608] hover:to-[#B52800] text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition-all shadow-2xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608]"
+            >
+              + Add
+            </button>
+
+            <button
+              type="button"
+              onClick={() => toggleMenu('mobile')}
+              className="text-stone-700 hover:text-orange-800 hover:bg-stone-100 p-2 rounded-xl transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+              aria-label={isMobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={isMobileMenuOpen}
               aria-controls="mobile-navigation"
             >
               <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                {isMenuOpen ? (
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M6 18L18 6M6 6l12 12" />
+                {isMobileMenuOpen ? (
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="M6 18L18 6M6 6l12 12" />
                 ) : (
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 6h16M4 12h16M4 18h16" />
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="M4 6h16M4 12h16M4 18h16" />
                 )}
               </svg>
             </button>
@@ -85,33 +482,133 @@ const Header = () => {
         </div>
       </div>
 
-      {/* Mobile Navigation */}
-      {isMenuOpen && (
+      {/* Mobile / Tablet Slide-Down Drawer */}
+      {isMobileMenuOpen && (
         <nav
           id="mobile-navigation"
           aria-label="Mobile Navigation"
-          className="md:hidden bg-[#faf9f6] border-t border-stone-200 px-4 pt-2 pb-4 space-y-1 shadow-lg absolute w-full z-50"
+          className="tm-dropdown-enter lg:hidden bg-[#faf9f6] border-t border-stone-200 shadow-xl absolute left-0 right-0 max-h-[calc(100vh-4rem)] overflow-y-auto z-[1250]"
         >
-          <NavLink to="/" end onClick={() => setIsMenuOpen(false)} className={getMobileNavClass}>Home</NavLink>
-          <NavLink to="/timeline" onClick={() => setIsMenuOpen(false)} className={getMobileNavClass}>Timeline</NavLink>
-          <NavLink to="/timeline" onClick={() => setIsMenuOpen(false)} className={getMobileNavClass}>My Travels</NavLink>
-          <NavLink to="/memories" onClick={() => setIsMenuOpen(false)} className={getMobileNavClass}>Memories</NavLink>
-          <NavLink to="/premium" onClick={() => setIsMenuOpen(false)} className={getMobileNavClass}>TravelMap Plus</NavLink>
-          <NavLink to="/payment-history" onClick={() => setIsMenuOpen(false)} className={getMobileNavClass}>Payment History</NavLink>
-          <a
-            href="#"
-            onClick={() => setIsMenuOpen(false)}
-            className="block px-3 py-2 rounded-lg text-base font-medium text-stone-700 hover:text-orange-700 hover:bg-orange-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
-          >
-            About
-          </a>
-          <div className="px-3 pt-3 pb-1">
-            <button
-              type="button"
-              className="w-full bg-orange-700 hover:bg-orange-800 text-white px-4 py-2.5 rounded-xl font-medium transition-colors shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
-            >
-              Add Memory
-            </button>
+          <div className="px-4 py-4 space-y-2 max-w-2xl mx-auto">
+            <div className="space-y-1">
+              {PRIMARY_NAV_ITEMS.map((item) => (
+                <NavLink
+                  key={item.label}
+                  to={item.to}
+                  end={Boolean(item.end)}
+                  onClick={closeAllMenus}
+                  className={getMobileNavClass}
+                >
+                  {item.label}
+                </NavLink>
+              ))}
+
+              <NavLink
+                to="/premium"
+                onClick={closeAllMenus}
+                className={getMobileNavClass}
+              >
+                TravelMap Plus
+              </NavLink>
+            </div>
+
+            {/* Expandable Explore Group */}
+            <div className="pt-1 border-t border-stone-200/80">
+              <button
+                type="button"
+                aria-expanded={isMobileExploreOpen}
+                aria-controls="mobile-explore-group"
+                onClick={() => setIsMobileExploreOpen((prev) => !prev)}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 ${
+                  isExploreRouteActive
+                    ? 'text-orange-800 bg-orange-50/70 font-semibold'
+                    : 'text-stone-700 hover:bg-stone-100/80'
+                }`}
+              >
+                <span>Explore</span>
+                <svg
+                  className={`w-4 h-4 transition-transform duration-200 ${
+                    isMobileExploreOpen ? 'rotate-180' : ''
+                  }`}
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+                </svg>
+              </button>
+
+              {isMobileExploreOpen && (
+                <div
+                  id="mobile-explore-group"
+                  className="mt-1 pl-3 ml-3 border-l border-stone-200 space-y-1"
+                >
+                  {EXPLORE_NAV_ITEMS.map((item) => (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      onClick={closeAllMenus}
+                      className={getMobileNavClass}
+                    >
+                      {item.label}
+                    </NavLink>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Account & Primary CTA */}
+            <div className="pt-3 border-t border-stone-200/80 space-y-2.5">
+              {!isLoading && (
+                <div className="space-y-1">
+                  {isAuthenticated ? (
+                    <>
+                      <NavLink
+                        to="/profile"
+                        onClick={closeAllMenus}
+                        className={getMobileNavClass}
+                      >
+                        <span>Profile ({firstName})</span>
+                      </NavLink>
+                      <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium text-stone-700 hover:text-red-700 hover:bg-red-50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+                      >
+                        Logout
+                      </button>
+                    </>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2">
+                      <NavLink
+                        to="/login"
+                        onClick={closeAllMenus}
+                        className="text-center px-3.5 py-2.5 rounded-xl text-sm font-medium text-stone-700 bg-white border border-stone-200 hover:border-stone-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+                      >
+                        Login
+                      </NavLink>
+                      <NavLink
+                        to="/register"
+                        onClick={closeAllMenus}
+                        className="text-center px-3.5 py-2.5 rounded-xl text-sm font-semibold text-orange-800 bg-orange-50 border border-orange-200 hover:bg-orange-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+                      >
+                        Register
+                      </NavLink>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleAddMemoryClick}
+                className="w-full bg-orange-700 hover:bg-orange-800 text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
+              >
+                + Add Memory
+              </button>
+            </div>
           </div>
         </nav>
       )}

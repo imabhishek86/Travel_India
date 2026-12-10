@@ -94,6 +94,129 @@ export const resolveLocationId = (location) => {
   return '';
 };
 
+const extractValidCoords = (latVal, lngVal) => {
+  if (
+    latVal === null ||
+    latVal === undefined ||
+    latVal === '' ||
+    lngVal === null ||
+    lngVal === undefined ||
+    lngVal === ''
+  ) {
+    return null;
+  }
+
+  const lat = Number(latVal);
+  const lng = Number(lngVal);
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180
+  ) {
+    return null;
+  }
+
+  return { lat, lng };
+};
+
+export const resolveMemoryCoordinates = (memory, savedLocations = null) => {
+  if (!memory || typeof memory !== 'object') {
+    return null;
+  }
+
+  const directCoords = extractValidCoords(memory.lat, memory.lng);
+  if (directCoords) {
+    return directCoords;
+  }
+
+  const locations = Array.isArray(savedLocations) ? savedLocations : readLocationsReadOnly();
+  const allCandidates = [...locations, ...DEFAULT_DEMO_LOCATIONS];
+
+  if (typeof memory.locationId === 'string' && memory.locationId.trim()) {
+    const targetId = memory.locationId.trim();
+    const byId = allCandidates.find(
+      (loc) => loc && typeof loc.id === 'string' && loc.id.trim() === targetId
+    );
+    if (byId) {
+      const coords = extractValidCoords(byId.lat, byId.lng);
+      if (coords) return coords;
+    }
+
+    const coordMatch = /^coord:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(targetId);
+    if (coordMatch) {
+      const parsedCoords = extractValidCoords(coordMatch[1], coordMatch[2]);
+      if (parsedCoords) return parsedCoords;
+    }
+  }
+
+  if (typeof memory.locationName === 'string' && memory.locationName.trim()) {
+    const normalizedName = memory.locationName.trim().toLowerCase();
+    const byName = allCandidates.find(
+      (loc) =>
+        loc &&
+        typeof loc.name === 'string' &&
+        loc.name.trim().toLowerCase() === normalizedName
+    );
+    if (byName) {
+      const coords = extractValidCoords(byName.lat, byName.lng);
+      if (coords) return coords;
+    }
+  }
+
+  return null;
+};
+
+export const resolveMemoryStateName = (memory, savedLocations = null) => {
+  if (!memory || typeof memory !== 'object') {
+    return '';
+  }
+
+  if (typeof memory.stateName === 'string' && memory.stateName.trim()) {
+    return memory.stateName.trim();
+  }
+
+  const locations = Array.isArray(savedLocations) ? savedLocations : readLocationsReadOnly();
+  const allCandidates = [...locations, ...DEFAULT_DEMO_LOCATIONS];
+
+  if (typeof memory.locationId === 'string' && memory.locationId.trim()) {
+    const targetId = memory.locationId.trim();
+    const byId = allCandidates.find(
+      (loc) =>
+        loc &&
+        typeof loc.id === 'string' &&
+        loc.id.trim() === targetId &&
+        typeof loc.stateName === 'string' &&
+        loc.stateName.trim()
+    );
+    if (byId) {
+      return byId.stateName.trim();
+    }
+  }
+
+  const memCoords = resolveMemoryCoordinates(memory, locations);
+  if (memCoords) {
+    const byCoords = allCandidates.find((loc) => {
+      if (!loc || typeof loc.stateName !== 'string' || !loc.stateName.trim()) {
+        return false;
+      }
+      const locCoords = extractValidCoords(loc.lat, loc.lng);
+      return (
+        locCoords &&
+        Math.abs(locCoords.lat - memCoords.lat) < 0.0001 &&
+        Math.abs(locCoords.lng - memCoords.lng) < 0.0001
+      );
+    });
+    if (byCoords) {
+      return byCoords.stateName.trim();
+    }
+  }
+
+  return '';
+};
+
 const isValidMemoryRecord = (item) => {
   if (!item || typeof item !== 'object' || Array.isArray(item)) {
     return false;
@@ -110,19 +233,23 @@ const isValidMemoryRecord = (item) => {
   return true;
 };
 
-const normalizeMemoryRecord = (item) => ({
-  id: item.id.trim(),
-  locationId: item.locationId.trim(),
-  locationName: typeof item.locationName === 'string' ? item.locationName : 'Unknown Location',
-  title: item.title.trim(),
-  description: typeof item.description === 'string' ? item.description : '',
-  visitDate: typeof item.visitDate === 'string' ? item.visitDate : '',
-  photoIds: Array.isArray(item.photoIds)
-    ? item.photoIds.filter((pid) => typeof pid === 'string' && pid.trim())
-    : [],
-  createdAt: typeof item.createdAt === 'string' ? item.createdAt : new Date().toISOString(),
-  updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : new Date().toISOString(),
-});
+const normalizeMemoryRecord = (item) => {
+  const coords = extractValidCoords(item.lat, item.lng);
+  return {
+    id: item.id.trim(),
+    locationId: item.locationId.trim(),
+    locationName: typeof item.locationName === 'string' ? item.locationName : 'Unknown Location',
+    title: item.title.trim(),
+    description: typeof item.description === 'string' ? item.description : '',
+    visitDate: typeof item.visitDate === 'string' ? item.visitDate : '',
+    photoIds: Array.isArray(item.photoIds)
+      ? item.photoIds.filter((pid) => typeof pid === 'string' && pid.trim())
+      : [],
+    createdAt: typeof item.createdAt === 'string' ? item.createdAt : new Date().toISOString(),
+    updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : new Date().toISOString(),
+    ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
+  };
+};
 
 export const getAllMemories = () => {
   try {
@@ -188,6 +315,7 @@ export const createMemory = ({
   }
 
   const now = new Date().toISOString();
+  const coords = location ? extractValidCoords(location.lat, location.lng) : null;
   const newMemory = {
     id: generateMemoryId(),
     locationId,
@@ -203,6 +331,7 @@ export const createMemory = ({
       : [],
     createdAt: now,
     updatedAt: now,
+    ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
   };
 
   const existing = getAllMemories();

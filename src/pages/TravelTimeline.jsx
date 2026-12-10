@@ -1,7 +1,5 @@
 import React, { useState, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import Header from '../components/Header';
-import Footer from '../components/Footer';
 import { DEFAULT_DEMO_LOCATIONS, parseVisitDate } from '../data/locations';
 
 const TravelTimeline = () => {
@@ -108,10 +106,7 @@ const TravelTimeline = () => {
   const recordedPlaces = datedLocations.length;
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#faf9f6]">
-      <Header />
-
-      <main className="flex-grow max-w-4xl mx-auto px-4 sm:px-6 py-8 md:py-12 w-full">
+    <main className="flex-grow max-w-4xl mx-auto px-4 sm:px-6 py-8 md:py-12 w-full">
         {/* Navigation Breadcrumb */}
         <div className="mb-6">
           <Link
@@ -396,9 +391,6 @@ const TravelTimeline = () => {
           </div>
         )}
       </main>
-
-      <Footer />
-    </div>
   );
 };
 
