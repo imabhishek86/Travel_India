@@ -1,6 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  BADGE_ACCENT_CLASS,
+  BTN_PRIMARY_CLASS,
+  CARD_CLASS,
+} from '../styles/designTokens';
+import {
   PREMIUM_SUBSCRIPTION_STORAGE_KEY,
   SUBSCRIPTION_CHANGE_EVENT,
   hasPremiumAccess,
@@ -49,8 +54,8 @@ const PremiumGate = ({
   };
 
   return (
-    <div className="bg-white border border-stone-200 rounded-2xl p-6 sm:p-8 text-center shadow-2xs">
-      <div className="w-12 h-12 rounded-full bg-orange-50 border border-orange-200 text-orange-700 flex items-center justify-center mx-auto mb-4">
+    <div className={`${CARD_CLASS} p-6 sm:p-8 text-center`}>
+      <div className="w-12 h-12 rounded-full bg-[#FFF5F0] border border-[#F5CBBF] text-[#D93608] flex items-center justify-center mx-auto mb-4">
         <svg
           className="w-6 h-6"
           fill="none"
@@ -67,15 +72,15 @@ const PremiumGate = ({
         </svg>
       </div>
 
-      <span className="inline-block text-[11px] font-bold uppercase tracking-widest text-orange-700 bg-orange-50 border border-orange-200 px-2.5 py-0.5 rounded-full mb-2">
+      <span className={`${BADGE_ACCENT_CLASS} mb-2`}>
         TravelMap Plus Feature
       </span>
 
-      <h3 className="text-lg sm:text-xl font-bold font-serif text-stone-800 tracking-tight">
+      <h3 className="text-lg sm:text-xl font-bold font-serif text-[#292521] tracking-tight">
         {feature}
       </h3>
 
-      <p className="text-sm text-stone-600 mt-2 max-w-md mx-auto leading-relaxed">
+      <p className="text-sm text-[#6B6158] mt-2 max-w-md mx-auto leading-relaxed">
         {description}
       </p>
 
@@ -83,13 +88,13 @@ const PremiumGate = ({
         <button
           type="button"
           onClick={handleUpgradeClick}
-          className="w-full sm:w-auto px-6 py-2.5 rounded-xl text-sm font-semibold text-white bg-orange-700 hover:bg-orange-800 active:bg-orange-900 transition-colors shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
+          className={`w-full sm:w-auto ${BTN_PRIMARY_CLASS}`}
         >
           Upgrade to Plus
         </button>
       </div>
 
-      <p className="text-[11px] text-stone-400 mt-4 max-w-md mx-auto">
+      <p className="text-[11px] text-[#8E8378] mt-4 max-w-md mx-auto">
         Demo gating uses browser LocalStorage for display only. Real subscription verification requires a backend server.
       </p>
     </div>

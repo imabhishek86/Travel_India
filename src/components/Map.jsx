@@ -100,8 +100,11 @@ const FitIndiaBounds = () => {
     const map = useMap();
 
     useEffect(() => {
-        // Run after initial layout to ensure container dimensions are calculated
-        setTimeout(() => {
+        let isActive = true;
+        const timer = setTimeout(() => {
+            if (!isActive || !map || !map._mapPane) {
+                return;
+            }
             map.invalidateSize();
             
             // Automatically fit the map to the India bounds with padding
@@ -114,6 +117,11 @@ const FitIndiaBounds = () => {
             // This prevents zooming out further than the whole country view
             map.setMinZoom(map.getZoom());
         }, 100);
+
+        return () => {
+            isActive = false;
+            clearTimeout(timer);
+        };
     }, [map]);
 
     return null;
@@ -234,7 +242,11 @@ const MapControls = ({ hasSelectedLocation, onClearSelectedLocation }) => {
   );
 };
 
-const Map = () => {
+const MapInner = ({
+  memories = [],
+  photoUrls = {},
+  onLocationsStatsChange = null,
+}) => {
   const routerLocation = useLocation();
   const navSelected = routerLocation?.state?.selectedLocation;
 
@@ -530,7 +542,6 @@ const Map = () => {
     };
   }, []);
 
-  const { memories, photoUrls } = useMemoriesWithPhotos();
   const memoriesAddedCount = memories.length;
 
   // Associate real saved memory counts and first available thumbnails per saved location
@@ -596,6 +607,15 @@ const Map = () => {
   const uniqueStatesCount = useMemo(() => {
     return new Set(locations.map((loc) => loc.stateName).filter(Boolean)).size;
   }, [locations]);
+
+  useEffect(() => {
+    if (typeof onLocationsStatsChange === 'function') {
+      onLocationsStatsChange({
+        placesVisited: totalPlacesVisited,
+        statesCovered: uniqueStatesCount,
+      });
+    }
+  }, [onLocationsStatsChange, totalPlacesVisited, uniqueStatesCount]);
 
   const handleEmptyAddAction = () => {
     const searchInput = document.querySelector('input[aria-label="Search a city or place in India"]');
@@ -755,6 +775,34 @@ const Map = () => {
       </div>
     </div>
   );
+};
+
+const StandaloneMap = ({ onLocationsStatsChange }) => {
+  const { memories, photoUrls } = useMemoriesWithPhotos();
+  return (
+    <MapInner
+      memories={memories}
+      photoUrls={photoUrls}
+      onLocationsStatsChange={onLocationsStatsChange}
+    />
+  );
+};
+
+const Map = ({
+  memories = null,
+  photoUrls = null,
+  onLocationsStatsChange = null,
+}) => {
+  if (Array.isArray(memories) && photoUrls !== null) {
+    return (
+      <MapInner
+        memories={memories}
+        photoUrls={photoUrls}
+        onLocationsStatsChange={onLocationsStatsChange}
+      />
+    );
+  }
+  return <StandaloneMap onLocationsStatsChange={onLocationsStatsChange} />;
 };
 
 export default Map;

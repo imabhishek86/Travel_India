@@ -79,10 +79,17 @@ export const requireAuth = (req, _res, next) => {
     }
 
     req.userId = String(decoded.sub);
+    const decodedName =
+      typeof decoded.fullName === 'string'
+        ? decoded.fullName
+        : typeof decoded.name === 'string'
+          ? decoded.name
+          : '';
     req.user = {
       id: String(decoded.sub),
       email: typeof decoded.email === 'string' ? decoded.email : '',
-      name: typeof decoded.name === 'string' ? decoded.name : '',
+      fullName: decodedName,
+      name: decodedName,
     };
     req.authSource = source;
     next();

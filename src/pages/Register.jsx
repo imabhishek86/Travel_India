@@ -70,9 +70,11 @@ const Register = () => {
     setIsSubmitting(true);
     try {
       await register({
+        fullName: name.trim(),
         name: name.trim(),
         email: email.trim().toLowerCase(),
         password,
+        confirmPassword,
       });
       setSuccessMessage('Account created! Redirecting to your profile...');
       navigate('/profile', { replace: true });

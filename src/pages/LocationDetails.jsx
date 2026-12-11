@@ -1,12 +1,26 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import AddMemoryModal from '../components/AddMemoryModal';
+import EmptyState from '../components/ui/EmptyState';
+import StatusBanner from '../components/ui/StatusBanner';
+import { PrimaryButton, SecondaryButton } from '../components/ui/Buttons';
 import { getMemoriesByLocation, deleteMemory, resolveLocationId } from '../utils/memoryStorage';
 import {
   getMemoryImagesMap,
   deleteMemoryImages,
   revokeImageUrls,
 } from '../utils/memoryImageStorage';
+import tajMahalImg from '../assets/taj-mahal.jpg';
+import keralaImg from '../assets/kerala-backwaters.jpg';
+import himalayasImg from '../assets/himalayas-dusk.jpg';
+import rajasthanImg from '../assets/travel-journal-hero.jpg';
+import {
+  BADGE_ACCENT_CLASS,
+  BADGE_NEUTRAL_CLASS,
+  BTN_PRIMARY_CLASS,
+  CARD_CLASS,
+  CONTAINER_NARROW_CLASS,
+} from '../styles/designTokens';
 
 const formatMemoryDate = (visitDate) => {
   if (!visitDate) return 'Date not recorded';
@@ -17,6 +31,20 @@ const formatMemoryDate = (visitDate) => {
     month: 'short',
     year: 'numeric',
   });
+};
+
+const pickFallbackHeroImage = (locationState) => {
+  const text = `${locationState?.name || ''} ${locationState?.stateName || ''}`.toLowerCase();
+  if (/kerala|kochi|goa|karnataka|tamil|mumbai|maharashtra|coast|beach/.test(text)) {
+    return keralaImg;
+  }
+  if (/himachal|shimla|ladakh|kashmir|uttarakhand|sikkim|mountain|leh|manali/.test(text)) {
+    return himalayasImg;
+  }
+  if (/agra|taj|varanasi|uttar pradesh|delhi|heritage/.test(text)) {
+    return tajMahalImg;
+  }
+  return rajasthanImg;
 };
 
 const LocationDetailsContent = ({ locationState }) => {
@@ -62,6 +90,28 @@ const LocationDetailsContent = ({ locationState }) => {
     };
   }, []);
 
+  const heroImageSrc = useMemo(() => {
+    for (const memory of memories) {
+      if (!Array.isArray(memory.photoIds)) continue;
+      const firstVerifiedId = memory.photoIds.find((pid) => Boolean(photoUrls[pid]));
+      if (firstVerifiedId) {
+        return photoUrls[firstVerifiedId];
+      }
+    }
+    return pickFallbackHeroImage(locationState);
+  }, [memories, photoUrls, locationState]);
+
+  const totalLocationPhotos = useMemo(() => {
+    const ids = new Set();
+    memories.forEach((m) => {
+      if (!Array.isArray(m.photoIds)) return;
+      m.photoIds.forEach((pid) => {
+        if (photoUrls[pid]) ids.add(pid);
+      });
+    });
+    return ids.size;
+  }, [memories, photoUrls]);
+
   const handleOpenAddModal = () => {
     setEditingMemory(null);
     setIsModalOpen(true);
@@ -100,7 +150,7 @@ const LocationDetailsContent = ({ locationState }) => {
     setStatusMessage('Memory deleted.');
   };
 
-  const { lat, lng, name, lastVisited } = locationState;
+  const { lat, lng, name, stateName, lastVisited, description } = locationState;
   const formattedLat =
     lat !== null && lat !== undefined && lat !== '' && Number.isFinite(Number(lat))
       ? Number(lat).toFixed(4)
@@ -112,51 +162,105 @@ const LocationDetailsContent = ({ locationState }) => {
 
   return (
     <>
-      <main className="flex-grow px-4 sm:px-6 py-8 md:py-12 max-w-4xl mx-auto w-full">
-        {/* Back Button */}
-        <button
-          type="button"
-          onClick={() => navigate(-1)}
-          className="group inline-flex items-center text-stone-500 hover:text-orange-700 font-medium mb-8 transition-colors text-sm cursor-pointer rounded-md px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+      <main className="w-full flex-grow bg-[#F8F6F1] text-[#292521]">
+        {/* Large Location Hero Banner */}
+        <section
+          aria-label={`${name} overview`}
+          className="relative w-full min-h-[340px] sm:min-h-[400px] flex items-end overflow-hidden bg-[#292521]"
         >
-          <span className="mr-2 transform group-hover:-translate-x-1 transition-transform">←</span> Back to Map
-        </button>
+          <img
+            src={heroImageSrc}
+            alt={name}
+            className="absolute inset-0 w-full h-full object-cover object-center"
+          />
+          <div
+            className="absolute inset-0 bg-gradient-to-t from-[#1c1713]/90 via-[#292521]/45 to-[#1c1713]/45"
+            aria-hidden="true"
+          />
 
-        {/* Header Section */}
-        <header className="mb-10 border-b border-stone-200 pb-8">
-          <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold font-serif text-stone-800 mb-4 tracking-tight leading-tight">
-            {name}
-          </h1>
-          <div className="flex flex-wrap items-center gap-y-2 gap-x-6 text-xs sm:text-sm">
-            <span className="text-stone-500 font-medium tracking-wide uppercase">
-              Visited: <span className="text-stone-800 ml-1">{lastVisited || 'Date not recorded'}</span>
-            </span>
-            <span className="hidden md:inline text-stone-300">|</span>
-            <span className="text-stone-500 font-medium tracking-wide uppercase">
-              Lat: <span className="text-stone-800 font-mono ml-1">{formattedLat}</span>
-            </span>
-            <span className="text-stone-500 font-medium tracking-wide uppercase">
-              Lng: <span className="text-stone-800 font-mono ml-1">{formattedLng}</span>
-            </span>
+          <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 w-full py-8 sm:py-12 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => navigate(-1)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-xs sm:text-sm font-medium text-white hover:bg-white hover:text-[#292521] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                <span aria-hidden="true">←</span>
+                <span>Back to Map</span>
+              </button>
+
+              {stateName && (
+                <span className="inline-flex items-center px-3 py-1 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-[11px] font-semibold uppercase tracking-[0.16em] text-orange-100">
+                  {stateName}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
+              <div className="space-y-3 max-w-2xl">
+                <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold font-serif text-white tracking-tight leading-[1.1]">
+                  {name}
+                </h1>
+
+                <div className="flex flex-wrap items-center gap-2.5 text-xs text-stone-200">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur-sm border border-white/20">
+                    <span className="text-orange-200 uppercase tracking-wider font-semibold">Visited:</span>
+                    <strong className="text-white">{lastVisited || 'Date not recorded'}</strong>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur-sm border border-white/20 font-mono">
+                    {formattedLat}, {formattedLng}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur-sm border border-white/20">
+                    {memories.length} {memories.length === 1 ? 'memory' : 'memories'} • {totalLocationPhotos}{' '}
+                    {totalLocationPhotos === 1 ? 'photo' : 'photos'}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleOpenAddModal}
+                className="self-start md:self-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-[#E64A19] to-[#C92D00] hover:from-[#D93608] hover:to-[#B52800] transition-all shadow-[0_10px_24px_-8px_rgba(201,45,0,0.6)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white shrink-0"
+              >
+                <span aria-hidden="true">+</span>
+                <span>Add Memory</span>
+              </button>
+            </div>
           </div>
-        </header>
+        </section>
 
-        <div className="space-y-12">
-          {/* Description Section */}
-          <section>
-            <h2 className="text-2xl font-bold font-serif text-stone-800 mb-3 tracking-tight">About this place</h2>
-            <p className="text-stone-600 leading-relaxed max-w-3xl text-base sm:text-lg">
-              Explore the memories and experiences from this place. This is a temporary description placeholder that will later be replaced by data stored in your MongoDB database when you connect the backend.
+        {/* Main Content Container */}
+        <div className={`${CONTAINER_NARROW_CLASS} max-w-5xl space-y-10`}>
+          {/* About this Place Card */}
+          <section aria-labelledby="about-place-heading" className={`${CARD_CLASS} p-6 sm:p-8 space-y-3`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[#D93608] text-xs font-bold uppercase tracking-[0.16em]">
+                Destination Overview
+              </span>
+              {stateName && <span className={BADGE_NEUTRAL_CLASS}>{stateName}</span>}
+            </div>
+            <h2
+              id="about-place-heading"
+              className="text-2xl font-bold font-serif text-[#292521] tracking-tight"
+            >
+              About {name}
+            </h2>
+            <p className="text-stone-600 leading-relaxed text-sm sm:text-base max-w-3xl">
+              {description ||
+                'Capture your personal reflections, favorite local stops, and travel photography from this destination in your private TravelMap India journal.'}
             </p>
           </section>
 
-          {/* Memories Section */}
-          <section aria-labelledby="journal-entries-heading">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+          {/* Memories / Journal Entries Section */}
+          <section aria-labelledby="journal-entries-heading" className="space-y-6">
+            <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#E9E3D9] pb-4">
               <div>
+                <span className="text-[#D93608] text-xs font-bold uppercase tracking-[0.16em] block mb-1">
+                  Personal Stories
+                </span>
                 <h2
                   id="journal-entries-heading"
-                  className="text-2xl font-bold font-serif text-stone-800 tracking-tight"
+                  className="text-2xl sm:text-3xl font-bold font-serif text-[#292521] tracking-tight"
                 >
                   Journal Entries
                 </h2>
@@ -167,67 +271,35 @@ const LocationDetailsContent = ({ locationState }) => {
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={handleOpenAddModal}
-                className="bg-orange-700 hover:bg-orange-800 active:bg-orange-900 text-white px-5 py-2.5 rounded-xl text-sm font-semibold transition-all shadow-sm hover:shadow flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
-              >
-                <span aria-hidden="true">+</span> Add Memory
-              </button>
+              <PrimaryButton onClick={handleOpenAddModal}>
+                <span aria-hidden="true">+</span>
+                <span>Add Memory</span>
+              </PrimaryButton>
             </div>
 
-            {statusMessage && (
-              <div
-                role="status"
-                aria-live="polite"
-                className="mb-6 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-sm text-emerald-900 flex items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-2.5">
-                  <svg
-                    className="w-5 h-5 text-emerald-600 shrink-0"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  >
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                  </svg>
-                  <span>{statusMessage}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setStatusMessage('')}
-                  aria-label="Dismiss notification"
-                  className="text-emerald-700 hover:text-emerald-900 text-xs font-semibold px-1.5 py-0.5 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
-                >
-                  ✕
-                </button>
-              </div>
-            )}
+            <StatusBanner
+              message={statusMessage}
+              onDismiss={() => setStatusMessage('')}
+            />
 
             {memories.length === 0 ? (
-              /* Empty State */
-              <div className="flex flex-col items-center justify-center py-14 text-center bg-white rounded-2xl border border-stone-200 shadow-2xs px-4">
-                <div className="bg-[#faf9f6] border border-stone-200 p-4 rounded-full mb-5">
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-stone-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+              <EmptyState
+                icon={
+                  <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}>
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25"
+                    />
                   </svg>
-                </div>
-                <h3 className="text-lg font-serif font-bold text-stone-800 mb-2">No entries yet</h3>
-                <p className="text-stone-500 text-sm max-w-sm mb-6">
-                  Start adding memories from {name} to build your travel journal.
-                </p>
-                <button
-                  type="button"
-                  onClick={handleOpenAddModal}
-                  className="text-orange-700 hover:text-orange-800 text-sm font-semibold transition-colors border-b border-orange-200 hover:border-orange-800 pb-0.5 cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
-                >
-                  Add your first memory
-                </button>
-              </div>
+                }
+                title={`No journal entries for ${name} yet`}
+                description={`Record your favorite moments, stories, and photographs from ${name} to preserve them here.`}
+                primaryActionLabel="Add Your First Memory"
+                onPrimaryAction={handleOpenAddModal}
+              />
             ) : (
-              <div className="space-y-5">
+              <div className="space-y-6">
                 {memories.map((memory) => {
                   const memoryPhotos = Array.isArray(memory.photoIds) ? memory.photoIds : [];
                   const isConfirmingDelete = confirmDeleteId === memory.id;
@@ -235,31 +307,36 @@ const LocationDetailsContent = ({ locationState }) => {
                   return (
                     <article
                       key={memory.id}
-                      className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4"
+                      className={`${CARD_CLASS} p-5 sm:p-7 space-y-5`}
                     >
-                      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                        <div className="space-y-1 min-w-0">
-                          <h3 className="text-xl font-bold font-serif text-stone-800 tracking-tight break-words">
+                      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 border-b border-[#F3EFE6] pb-4">
+                        <div className="space-y-1.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className={BADGE_ACCENT_CLASS}>
+                              {formatMemoryDate(memory.visitDate)}
+                            </span>
+                            {memoryPhotos.length > 0 && (
+                              <span className={BADGE_NEUTRAL_CLASS}>
+                                {memoryPhotos.length} {memoryPhotos.length === 1 ? 'photo' : 'photos'}
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="text-xl sm:text-2xl font-bold font-serif text-[#292521] tracking-tight break-words">
                             {memory.title}
                           </h3>
-                          <p className="text-xs font-medium text-stone-500 flex items-center gap-1.5">
-                            <span aria-hidden="true">📅</span>
-                            <span>Visited: <strong className="text-stone-700">{formatMemoryDate(memory.visitDate)}</strong></span>
-                          </p>
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
+                          <SecondaryButton
                             onClick={() => handleOpenEditModal(memory)}
-                            className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-stone-700 bg-stone-100 hover:bg-stone-200 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+                            className="!px-3.5 !py-1.5 !text-xs"
                           >
                             Edit
-                          </button>
+                          </SecondaryButton>
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteId(isConfirmingDelete ? null : memory.id)}
-                            className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+                            className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
                           >
                             Delete
                           </button>
@@ -273,21 +350,23 @@ const LocationDetailsContent = ({ locationState }) => {
                       )}
 
                       {memoryPhotos.length > 0 && (
-                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 pt-1">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 pt-1">
                           {memoryPhotos.map((photoId, idx) => (
                             <div
                               key={photoId}
-                              className="bg-[#faf9f6] border border-stone-200 rounded-xl overflow-hidden aspect-square"
+                              className="bg-[#F3EFE6] border border-[#E9E3D9] rounded-xl overflow-hidden aspect-[4/3] group"
                             >
                               {photoUrls[photoId] ? (
                                 <img
                                   src={photoUrls[photoId]}
                                   alt={`${memory.title} photo ${idx + 1}`}
-                                  className="w-full h-full object-cover"
+                                  loading="lazy"
+                                  decoding="async"
+                                  className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
                                 />
                               ) : (
                                 <div className="w-full h-full flex items-center justify-center text-xs text-stone-400">
-                                  Photo
+                                  Photo unavailable
                                 </div>
                               )}
                             </div>
@@ -296,22 +375,21 @@ const LocationDetailsContent = ({ locationState }) => {
                       )}
 
                       {isConfirmingDelete && (
-                        <div className="pt-3 border-t border-stone-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-red-50/70 border border-red-200 rounded-xl p-3.5">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-red-50/80 border border-red-200 rounded-xl p-4">
                           <p className="text-xs sm:text-sm font-medium text-red-900">
                             Delete this memory and its saved photos? Your travel location will remain on the map.
                           </p>
                           <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              type="button"
+                            <SecondaryButton
                               onClick={() => setConfirmDeleteId(null)}
-                              className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-stone-700 bg-white border border-stone-300 hover:bg-stone-50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-400"
+                              className="!px-3.5 !py-1.5 !text-xs"
                             >
                               Cancel
-                            </button>
+                            </SecondaryButton>
                             <button
                               type="button"
                               onClick={() => handleConfirmDelete(memory)}
-                              className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-red-600 hover:bg-red-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2"
+                              className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white bg-red-600 hover:bg-red-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2"
                             >
                               Confirm Delete
                             </button>
@@ -346,16 +424,28 @@ const LocationDetails = () => {
 
   if (!state) {
     return (
-      <main className="flex-grow flex flex-col items-center justify-center p-6">
-        <div className="text-center max-w-md bg-white border border-stone-200 rounded-2xl p-8 shadow-2xs">
-          <h1 className="text-2xl font-bold font-serif text-stone-800 mb-3 tracking-tight">Location Not Found</h1>
-          <p className="text-stone-600 text-sm mb-6">
-            Please select a location from the map to view its details.
+      <main className="flex-grow flex flex-col items-center justify-center p-6 bg-[#F8F6F1]">
+        <div className={`${CARD_CLASS} text-center max-w-md p-8 space-y-4`}>
+          <div className="w-12 h-12 rounded-full bg-[#F8F6F1] border border-[#E9E3D9] text-[#D93608] flex items-center justify-center mx-auto">
+            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z"
+              />
+            </svg>
+          </div>
+          <h1 className="text-2xl font-bold font-serif text-[#292521] tracking-tight">
+            Location Not Found
+          </h1>
+          <p className="text-stone-600 text-sm leading-relaxed">
+            Please select a destination from the interactive India map or My Travels to view its details.
           </p>
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="bg-orange-700 hover:bg-orange-800 text-white px-6 py-2.5 rounded-xl text-sm font-semibold transition-colors shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
+            className={BTN_PRIMARY_CLASS}
           >
             ← Back to Map
           </button>

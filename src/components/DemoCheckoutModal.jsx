@@ -208,20 +208,20 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
       role="dialog"
       aria-modal="true"
       aria-labelledby="checkout-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-stone-900/50 backdrop-blur-xs overflow-y-auto"
+      className="fixed inset-0 z-[1400] flex items-center justify-center p-3 sm:p-4 bg-[#292521]/55 backdrop-blur-xs overflow-y-auto"
       onClick={handleCloseModal}
     >
       <div
         ref={dialogPanelRef}
         tabIndex={-1}
-        className="bg-[#faf9f6] border border-stone-200 rounded-2xl w-full max-w-xl max-h-[92vh] overflow-y-auto shadow-2xl relative my-auto focus:outline-none"
+        className="bg-[#F8F6F1] border border-[#E9E3D9] rounded-2xl w-full max-w-xl max-h-[92vh] overflow-y-auto shadow-[0_24px_60px_-18px_rgba(41,37,33,0.35)] relative my-auto focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Demo Banner */}
-        <div className="bg-orange-50 border-b border-orange-200 px-4 sm:px-6 py-2.5 flex items-center justify-between gap-2 rounded-t-2xl">
-          <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-orange-800">
+        <div className="bg-[#FFF5F0] border-b border-[#F5CBBF] px-4 sm:px-6 py-2.5 flex items-center justify-between gap-2 rounded-t-2xl">
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#C92D00]">
             <span
-              className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-orange-200/80 text-orange-800 shrink-0 text-xs"
+              className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-orange-200/80 text-[#C92D00] shrink-0 text-xs"
               aria-hidden="true"
             >
               !
@@ -233,7 +233,7 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
             <button
               type="button"
               onClick={handleCloseModal}
-              className="text-stone-500 hover:text-stone-800 transition-colors p-1 rounded-lg focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:outline-none cursor-pointer shrink-0"
+              className="text-stone-500 hover:text-[#292521] hover:bg-white/60 transition-colors p-1 rounded-lg focus-visible:ring-2 focus-visible:ring-[#D93608] focus-visible:outline-none cursor-pointer shrink-0"
               aria-label="Close checkout"
             >
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -583,7 +583,7 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
             <button
               type="submit"
               disabled={paymentStep !== 'form'}
-              className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-orange-700 hover:bg-orange-800 active:bg-orange-900 disabled:opacity-60 disabled:cursor-not-allowed transition-colors shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-[#E64A19] to-[#C92D00] hover:from-[#D93608] hover:to-[#B52800] disabled:opacity-60 disabled:cursor-not-allowed transition-all shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] focus-visible:ring-offset-2"
             >
               Continue to Demo Payment
             </button>
@@ -709,7 +709,7 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
               <button
                 type="button"
                 onClick={handleCloseModal}
-                className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-orange-700 hover:bg-orange-800 active:bg-orange-900 transition-colors shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-[#E64A19] to-[#C92D00] hover:from-[#D93608] hover:to-[#B52800] transition-all shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] focus-visible:ring-offset-2"
               >
                 Back to TravelMap Plus
               </button>
@@ -780,7 +780,7 @@ const DemoCheckoutModal = ({ onClose, onSubscriptionActivated }) => {
               <button
                 type="button"
                 onClick={handleTryAgain}
-                className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-orange-700 hover:bg-orange-800 active:bg-orange-900 transition-colors shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-[#E64A19] to-[#C92D00] hover:from-[#D93608] hover:to-[#B52800] transition-all shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] focus-visible:ring-offset-2"
               >
                 Try Again
               </button>

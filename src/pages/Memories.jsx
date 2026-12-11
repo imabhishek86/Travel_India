@@ -1,6 +1,10 @@
 import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import PageHeader from '../components/ui/PageHeader';
+import StatCard from '../components/ui/StatCard';
+import FilterBar from '../components/ui/FilterBar';
+import EmptyState from '../components/ui/EmptyState';
+import StatusBanner from '../components/ui/StatusBanner';
 import AddMemoryModal from '../components/AddMemoryModal';
 import MemoryDetailsModal from '../components/MemoryDetailsModal';
 import {
@@ -8,9 +12,11 @@ import {
   formatMemoryDate,
 } from '../hooks/useMemoriesWithPhotos';
 import {
-  CARD_CLASS,
+  BADGE_ACCENT_CLASS,
   CARD_INTERACTIVE_CLASS,
   CONTAINER_WIDE_CLASS,
+  INPUT_CLASS,
+  SELECT_CLASS,
 } from '../styles/designTokens';
 
 const getSortableTime = (memory) => {
@@ -29,9 +35,11 @@ const Memories = () => {
     useMemoriesWithPhotos();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedLocation, setSelectedLocation] = useState('All');
+  const [photosOnly, setPhotosOnly] = useState(false);
   const [sortOrder, setSortOrder] = useState('newest'); // 'newest' | 'oldest'
   const [selectedMemory, setSelectedMemory] = useState(null);
   const [editingMemory, setEditingMemory] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [statusMessage, setStatusMessage] = useState('');
 
   const availableLocations = useMemo(() => {
@@ -40,6 +48,19 @@ const Memories = () => {
     );
     return Array.from(names).sort((a, b) => a.localeCompare(b));
   }, [memories]);
+
+  const totalPhotosCount = useMemo(() => {
+    const uniqueIds = new Set();
+    memories.forEach((memory) => {
+      if (!Array.isArray(memory.photoIds)) return;
+      memory.photoIds.forEach((pid) => {
+        if (typeof pid === 'string' && photoUrls[pid]) {
+          uniqueIds.add(pid);
+        }
+      });
+    });
+    return uniqueIds.size;
+  }, [memories, photoUrls]);
 
   const effectiveSelectedLocation =
     selectedLocation === 'All' || availableLocations.includes(selectedLocation)
@@ -52,12 +73,17 @@ const Memories = () => {
     const filtered = memories.filter((memory) => {
       const titleMatch = (memory.title || '').toLowerCase().includes(normalizedQuery);
       const locationNameMatch = (memory.locationName || '').toLowerCase().includes(normalizedQuery);
-      const matchesSearch = !normalizedQuery || titleMatch || locationNameMatch;
+      const descMatch = (memory.description || '').toLowerCase().includes(normalizedQuery);
+      const matchesSearch = !normalizedQuery || titleMatch || locationNameMatch || descMatch;
 
       const matchesLocation =
         effectiveSelectedLocation === 'All' || memory.locationName === effectiveSelectedLocation;
 
-      return matchesSearch && matchesLocation;
+      const hasVerifiedPhoto =
+        Array.isArray(memory.photoIds) && memory.photoIds.some((pid) => Boolean(photoUrls[pid]));
+      const matchesPhotosFilter = !photosOnly || hasVerifiedPhoto;
+
+      return matchesSearch && matchesLocation && matchesPhotosFilter;
     });
 
     return [...filtered].sort((a, b) => {
@@ -70,14 +96,18 @@ const Memories = () => {
         ? (b.updatedAt || '').localeCompare(a.updatedAt || '')
         : (a.updatedAt || '').localeCompare(b.updatedAt || '');
     });
-  }, [memories, searchQuery, effectiveSelectedLocation, sortOrder]);
+  }, [memories, searchQuery, effectiveSelectedLocation, photosOnly, photoUrls, sortOrder]);
 
   const hasActiveFilters =
-    searchQuery.trim() !== '' || effectiveSelectedLocation !== 'All' || sortOrder !== 'newest';
+    searchQuery.trim() !== '' ||
+    effectiveSelectedLocation !== 'All' ||
+    photosOnly ||
+    sortOrder !== 'newest';
 
   const handleClearFilters = () => {
     setSearchQuery('');
     setSelectedLocation('All');
+    setPhotosOnly(false);
     setSortOrder('newest');
   };
 
@@ -98,6 +128,7 @@ const Memories = () => {
 
   const handleDeleteMemory = async (memory) => {
     await deleteMemoryWithImages(memory);
+    setConfirmDeleteId(null);
     setSelectedMemory(null);
     setStatusMessage('Memory deleted.');
   };
@@ -106,101 +137,85 @@ const Memories = () => {
     <>
       <main className={CONTAINER_WIDE_CLASS}>
         <PageHeader
-          eyebrow="Travel Journal"
+          eyebrow="Visual Travel Journal"
           title="My Memories Gallery"
-          description="Browse, search, and revisit all your saved travel memories and photos across India."
+          description="Browse, search, and revisit your saved travel stories and photography across India."
           rightLinks={[
             { to: '/memory-timeline', label: 'Memory Timeline' },
-            { to: '/timeline', label: 'Places Timeline' },
+            { to: '/memory-map', label: 'Memory Map' },
+            { to: '/my-travels', label: 'My Travels' },
           ]}
         />
 
-        {statusMessage && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="mb-6 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-sm text-emerald-900 flex items-center justify-between gap-3"
-          >
-            <div className="flex items-center gap-2.5">
-              <svg
-                className="w-5 h-5 text-emerald-600 shrink-0"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-                aria-hidden="true"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-              </svg>
-              <span>{statusMessage}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setStatusMessage('')}
-              aria-label="Dismiss notification"
-              className="text-emerald-700 hover:text-emerald-900 text-xs font-semibold px-1.5 py-0.5 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
-            >
-              ✕
-            </button>
-          </div>
-        )}
+        <StatusBanner
+          message={statusMessage}
+          onDismiss={() => setStatusMessage('')}
+          className="mb-6"
+        />
 
-        {/* Empty State (No saved memories at all) */}
         {memories.length === 0 ? (
-          <section
-            aria-label="Empty Memories Gallery"
-            className={`${CARD_CLASS} p-8 sm:p-14 text-center`}
-          >
-            <div className="w-16 h-16 rounded-full bg-orange-50 border border-orange-200 text-orange-700 flex items-center justify-center mx-auto mb-5">
-              <svg
-                className="w-7 h-7"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={1.7}
-                aria-hidden="true"
-              >
+          <EmptyState
+            ariaLabel="Empty Memories Gallery"
+            icon={
+              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
                 <path
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z"
                 />
               </svg>
-            </div>
-            <h2 className="text-xl sm:text-2xl font-bold font-serif text-stone-800 mb-2">
-              No memories saved yet
-            </h2>
-            <p className="text-sm text-stone-600 max-w-md mx-auto mb-6">
-              Select any place on the India map, open its journal, and save your first travel memory with photos.
-            </p>
-            <button
-              type="button"
-              onClick={() => navigate('/')}
-              className="w-full sm:w-auto px-6 py-2.5 rounded-xl text-sm font-semibold text-white bg-orange-700 hover:bg-orange-800 active:bg-orange-900 transition-colors shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
-            >
-              Explore India Map
-            </button>
-          </section>
+            }
+            title="No memories saved yet"
+            description="Select any destination on the India map, open its journal, and save your first travel story with photographs."
+            primaryActionLabel="Explore India Map"
+            onPrimaryAction={() => navigate('/')}
+          />
         ) : (
           <div className="space-y-6">
-            {/* Search, Filter, Sort Toolbar */}
+            {/* Gallery Overview Strip */}
             <section
-              aria-label="Search and filter memories"
-              className="bg-white border border-stone-200 rounded-2xl p-4 shadow-2xs space-y-3"
+              aria-label="Gallery Overview"
+              className="grid grid-cols-1 sm:grid-cols-3 gap-4"
+            >
+              <StatCard
+                label="Saved Memories"
+                value={memories.length}
+                sublabel="Stories in your journal"
+              />
+              <StatCard
+                label="Photos Preserved"
+                value={totalPhotosCount}
+                sublabel="Stored in gallery"
+                accent
+              />
+              <StatCard
+                label="Destinations"
+                value={availableLocations.length}
+                sublabel="Places with memories"
+              />
+            </section>
+
+            <FilterBar
+              ariaLabel="Search and filter memories"
+              showingCount={displayedMemories.length}
+              totalCount={memories.length}
+              itemLabel="memory"
+              itemPluralLabel="memories"
+              hasActiveFilters={hasActiveFilters}
+              onClearFilters={handleClearFilters}
             >
               <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-                {/* Search Input */}
-                <div className="md:col-span-5 relative">
+                <div className="md:col-span-4 relative">
                   <label htmlFor="memories-search" className="sr-only">
-                    Search by memory title or location
+                    Search by memory title, story, or location
                   </label>
                   <input
                     id="memories-search"
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search by title or location..."
-                    className="w-full pl-9 pr-8 py-2 rounded-xl border border-stone-300 bg-[#faf9f6] focus:bg-white text-sm text-stone-800 placeholder:text-stone-400 focus:outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-600/20 transition-colors"
+                    placeholder="Search title, place, or story..."
+                    className={`${INPUT_CLASS} !h-10 pl-9 pr-8`}
                   />
                   <svg
                     className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -216,15 +231,14 @@ const Memories = () => {
                       type="button"
                       onClick={() => setSearchQuery('')}
                       aria-label="Clear search"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 text-xs p-1 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-[#292521] text-xs p-1 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608]"
                     >
                       ✕
                     </button>
                   )}
                 </div>
 
-                {/* Location Filter */}
-                <div className="md:col-span-4">
+                <div className="md:col-span-3">
                   <label htmlFor="memories-location-filter" className="sr-only">
                     Filter by location
                   </label>
@@ -232,7 +246,7 @@ const Memories = () => {
                     id="memories-location-filter"
                     value={effectiveSelectedLocation}
                     onChange={(e) => setSelectedLocation(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-[#faf9f6] focus:bg-white text-sm text-stone-800 focus:outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-600/20 cursor-pointer"
+                    className={SELECT_CLASS}
                   >
                     <option value="All">All Locations ({memories.length})</option>
                     {availableLocations.map((locName) => (
@@ -243,7 +257,6 @@ const Memories = () => {
                   </select>
                 </div>
 
-                {/* Sort Order */}
                 <div className="md:col-span-3">
                   <label htmlFor="memories-sort-order" className="sr-only">
                     Sort memories
@@ -252,52 +265,38 @@ const Memories = () => {
                     id="memories-sort-order"
                     value={sortOrder}
                     onChange={(e) => setSortOrder(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-[#faf9f6] focus:bg-white text-sm text-stone-800 focus:outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-600/20 cursor-pointer"
+                    className={SELECT_CLASS}
                   >
                     <option value="newest">Newest first</option>
                     <option value="oldest">Oldest first</option>
                   </select>
                 </div>
-              </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100 text-xs text-stone-500">
-                <span>
-                  Showing <strong className="text-stone-800">{displayedMemories.length}</strong> of{' '}
-                  <strong className="text-stone-800">{memories.length}</strong>{' '}
-                  {memories.length === 1 ? 'memory' : 'memories'}
-                </span>
-
-                {hasActiveFilters && (
+                <div className="md:col-span-2">
                   <button
                     type="button"
-                    onClick={handleClearFilters}
-                    className="font-semibold text-orange-700 hover:text-orange-800 transition-colors cursor-pointer rounded px-1.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+                    aria-pressed={photosOnly}
+                    onClick={() => setPhotosOnly((prev) => !prev)}
+                    className={`w-full h-10 px-3 rounded-xl text-xs font-semibold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] ${
+                      photosOnly
+                        ? 'bg-gradient-to-r from-[#E64A19] to-[#C92D00] text-white border-transparent shadow-2xs'
+                        : 'bg-[#F8F6F1] text-[#292521] border-[#E9E3D9] hover:border-[#D93608]/45'
+                    }`}
                   >
-                    Clear filters
+                    With Photos Only
                   </button>
-                )}
+                </div>
               </div>
-            </section>
+            </FilterBar>
 
-            {/* Empty Search Results */}
             {displayedMemories.length === 0 ? (
-              <div className="bg-white border border-stone-200 rounded-2xl p-8 sm:p-10 text-center shadow-2xs space-y-3">
-                <h2 className="text-lg font-bold font-serif text-stone-800">
-                  No matching memories found
-                </h2>
-                <p className="text-sm text-stone-500 max-w-sm mx-auto">
-                  No saved memories match your current search or location filter.
-                </p>
-                <button
-                  type="button"
-                  onClick={handleClearFilters}
-                  className="px-5 py-2 rounded-xl text-sm font-semibold text-white bg-orange-700 hover:bg-orange-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
-                >
-                  Clear Filters
-                </button>
-              </div>
+              <EmptyState
+                title="No matching memories found"
+                description="No saved memories match your current search or filter settings."
+                primaryActionLabel="Clear Filters"
+                onPrimaryAction={handleClearFilters}
+              />
             ) : (
-              /* Gallery Card Grid */
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                 {displayedMemories.map((memory) => {
                   const photoIds = Array.isArray(memory.photoIds) ? memory.photoIds : [];
@@ -311,18 +310,25 @@ const Memories = () => {
                       className={`${CARD_INTERACTIVE_CLASS} overflow-hidden flex flex-col justify-between cursor-pointer group`}
                     >
                       <div>
-                        {/* Thumbnail / Placeholder */}
-                        <div className="relative h-48 bg-[#f4f1ea] border-b border-stone-100 overflow-hidden">
+                        <div className="relative aspect-[4/3] bg-[#F3EFE6] border-b border-[#E9E3D9] overflow-hidden">
                           {thumbnailUrl ? (
-                            <img
-                              src={thumbnailUrl}
-                              alt={memory.title}
-                              className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-                            />
+                            <>
+                              <img
+                                src={thumbnailUrl}
+                                alt={memory.title}
+                                loading="lazy"
+                                decoding="async"
+                                className="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-500"
+                              />
+                              <div
+                                className="absolute inset-0 bg-gradient-to-t from-[#1c1713]/55 via-transparent to-transparent opacity-80 group-hover:opacity-95 transition-opacity"
+                                aria-hidden="true"
+                              />
+                            </>
                           ) : (
-                            <div className="w-full h-full flex flex-col items-center justify-center text-stone-400 px-4 text-center">
+                            <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#F8F6F1] via-[#F3EFE6] to-[#EDE5D8] text-stone-400 px-4 text-center">
                               <svg
-                                className="w-9 h-9 mb-2 text-stone-300"
+                                className="w-9 h-9 mb-2 text-stone-400"
                                 fill="none"
                                 viewBox="0 0 24 24"
                                 stroke="currentColor"
@@ -335,24 +341,22 @@ const Memories = () => {
                                   d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z"
                                 />
                               </svg>
-                              <span className="text-xs font-medium text-stone-400">
+                              <span className="text-xs font-medium text-stone-500">
                                 Travel Journal Memory
                               </span>
                             </div>
                           )}
 
                           {photoIds.length > 0 && (
-                            <span className="absolute bottom-2.5 right-2.5 bg-stone-900/75 text-white text-[11px] font-semibold px-2.5 py-0.5 rounded-full">
+                            <span className="absolute bottom-2.5 right-2.5 bg-[#292521]/85 backdrop-blur-xs text-[#F8F6F1] text-[11px] font-semibold px-2.5 py-0.5 rounded-full">
                               {photoIds.length} {photoIds.length === 1 ? 'photo' : 'photos'}
                             </span>
                           )}
                         </div>
 
-                        {/* Card Content */}
                         <div className="p-5 space-y-2.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500">
-                            <span className="inline-flex items-center gap-1 font-medium text-orange-800 bg-orange-50 border border-orange-200 px-2 py-0.5 rounded-md truncate max-w-[180px]">
-                              <span aria-hidden="true">📍</span>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className={`${BADGE_ACCENT_CLASS} max-w-[190px]`}>
                               <span className="truncate">{memory.locationName}</span>
                             </span>
                             <span className="font-medium text-stone-500 shrink-0">
@@ -360,7 +364,7 @@ const Memories = () => {
                             </span>
                           </div>
 
-                          <h2 className="text-lg font-bold font-serif text-stone-800 tracking-tight leading-snug line-clamp-2">
+                          <h2 className="text-lg font-bold font-serif text-[#292521] tracking-tight leading-snug line-clamp-2">
                             {memory.title}
                           </h2>
 
@@ -372,19 +376,74 @@ const Memories = () => {
                         </div>
                       </div>
 
-                      <div className="px-5 pb-4 pt-2 border-t border-stone-100 flex justify-end">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleOpenDetails(memory);
-                          }}
-                          aria-label={`View details for ${memory.title}`}
-                          className="text-xs font-semibold text-orange-700 hover:text-orange-800 inline-flex items-center gap-1 cursor-pointer rounded px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
-                        >
-                          <span>View Details</span>
-                          <span aria-hidden="true">→</span>
-                        </button>
+                      <div className="px-5 py-3 border-t border-[#F3EFE6] bg-[#F8F6F1]/70 space-y-2.5">
+                        {confirmDeleteId === memory.id ? (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex flex-wrap items-center justify-between gap-2 bg-red-50/90 border border-red-200 rounded-xl px-3 py-2"
+                          >
+                            <span className="text-xs font-medium text-red-900">
+                              Delete this memory?
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="px-2.5 py-1 rounded-lg text-xs font-medium text-[#292521] bg-white border border-[#E9E3D9] hover:bg-[#F8F6F1] cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteMemory(memory)}
+                                className="px-2.5 py-1 rounded-lg text-xs font-semibold text-white bg-red-600 hover:bg-red-700 cursor-pointer"
+                              >
+                                Confirm
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setConfirmDeleteId(null);
+                                  handleStartEdit(memory);
+                                }}
+                                aria-label={`Edit ${memory.title}`}
+                                className="px-2.5 py-1 rounded-lg text-xs font-medium text-[#292521] bg-white border border-[#E9E3D9] hover:bg-[#F3EFE6] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608]"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setConfirmDeleteId(memory.id);
+                                }}
+                                aria-label={`Delete ${memory.title}`}
+                                className="px-2.5 py-1 rounded-lg text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200/80 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+                              >
+                                Delete
+                              </button>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenDetails(memory);
+                              }}
+                              aria-label={`View details for ${memory.title}`}
+                              className="text-xs font-semibold text-[#D93608] hover:text-[#B52800] inline-flex items-center gap-1 cursor-pointer rounded-lg px-2.5 py-1 hover:bg-orange-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608]"
+                            >
+                              <span>View Details</span>
+                              <span aria-hidden="true">→</span>
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </article>
                   );
@@ -395,7 +454,6 @@ const Memories = () => {
         )}
       </main>
 
-      {/* Memory Details Modal */}
       {selectedMemory && !editingMemory && (
         <MemoryDetailsModal
           memory={selectedMemory}
@@ -406,12 +464,13 @@ const Memories = () => {
         />
       )}
 
-      {/* Reuse Existing AddMemoryModal for Editing */}
       {editingMemory && (
         <AddMemoryModal
           location={{
             id: editingMemory.locationId,
             name: editingMemory.locationName,
+            lat: editingMemory.lat,
+            lng: editingMemory.lng,
           }}
           initialMemory={editingMemory}
           existingPhotoUrls={photoUrls}

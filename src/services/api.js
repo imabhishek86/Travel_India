@@ -48,15 +48,42 @@ export class ApiError extends Error {
   }
 }
 
+const createHttpApiError = (status, payload, normalizedEndpoint) => {
+  const errorMessage =
+    payload?.error?.message ||
+    payload?.message ||
+    `Request failed with status ${status}.`;
+  const errorCode = payload?.error?.code || 'HTTP_ERROR';
+  const errorDetails = payload?.error?.details;
+
+  if (
+    status === 401 &&
+    normalizedEndpoint !== '/api/auth/login' &&
+    normalizedEndpoint !== '/api/auth/register'
+  ) {
+    setInMemoryCsrfToken('');
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('travelmap-auth-expired', {
+          detail: { code: errorCode, message: errorMessage },
+        })
+      );
+    }
+  }
+
+  return new ApiError(errorMessage, status, errorCode, errorDetails);
+};
+
 export const apiRequest = async (endpoint, options = {}) => {
   const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   const url = `${API_BASE_URL}${normalizedEndpoint}`;
   const method = (options.method || 'GET').toUpperCase();
   const isMutating = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
   const csrfToken = isMutating ? getCsrfToken() : '';
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
 
   const headers = {
-    ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    ...(options.body !== undefined && !isFormData ? { 'Content-Type': 'application/json' } : {}),
     ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
     ...(options.headers || {}),
   };
@@ -67,7 +94,12 @@ export const apiRequest = async (endpoint, options = {}) => {
       method,
       headers,
       credentials: 'include',
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      body:
+        options.body !== undefined
+          ? isFormData
+            ? options.body
+            : JSON.stringify(options.body)
+          : undefined,
       signal: options.signal,
     });
   } catch (error) {
@@ -92,13 +124,7 @@ export const apiRequest = async (endpoint, options = {}) => {
   }
 
   if (!response.ok) {
-    const errorMessage =
-      payload?.error?.message ||
-      payload?.message ||
-      `Request failed with status ${response.status}.`;
-    const errorCode = payload?.error?.code || 'HTTP_ERROR';
-    const errorDetails = payload?.error?.details;
-    throw new ApiError(errorMessage, response.status, errorCode, errorDetails);
+    throw createHttpApiError(response.status, payload, normalizedEndpoint);
   }
 
   return payload;
@@ -107,13 +133,16 @@ export const apiRequest = async (endpoint, options = {}) => {
 export const checkBackendHealth = () => apiRequest('/api/health');
 
 export const authApi = {
-  register: async ({ name, email, password, profileImage }, signal) => {
+  register: async ({ fullName, name, email, password, confirmPassword, profileImage }, signal) => {
+    const resolvedFullName = (fullName || name || '').trim();
     const response = await apiRequest('/api/auth/register', {
       method: 'POST',
       body: {
-        name,
+        fullName: resolvedFullName,
+        name: resolvedFullName,
         email,
         password,
+        ...(confirmPassword !== undefined ? { confirmPassword } : {}),
         ...(profileImage ? { profileImage } : {}),
       },
       signal,
@@ -171,4 +200,121 @@ export const memoryApi = {
     }),
   remove: (id, signal) =>
     apiRequest(`/api/memories/${encodeURIComponent(id)}`, { method: 'DELETE', signal }),
+};
+
+const uploadFormDataWithProgress = (endpoint, formData, { onProgress, signal } = {}) => {
+  const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  const url = `${API_BASE_URL}${normalizedEndpoint}`;
+  const csrfToken = getCsrfToken();
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+    xhr.withCredentials = true;
+
+    if (csrfToken) {
+      xhr.setRequestHeader('X-CSRF-Token', csrfToken);
+    }
+
+    const cleanupSignal = () => {
+      if (signal && onAbort) {
+        signal.removeEventListener('abort', onAbort);
+      }
+    };
+
+    const onAbort = () => {
+      xhr.abort();
+    };
+
+    if (signal) {
+      if (signal.aborted) {
+        reject(new ApiError('Request was cancelled or timed out.', 408, 'REQUEST_ABORTED'));
+        return;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    if (typeof onProgress === 'function' && xhr.upload) {
+      xhr.upload.addEventListener('progress', (event) => {
+        if (!event.lengthComputable) {
+          onProgress({ loaded: event.loaded || 0, total: 0, percent: 0 });
+          return;
+        }
+        const percent = event.total > 0 ? Math.min(100, Math.round((event.loaded / event.total) * 100)) : 0;
+        onProgress({ loaded: event.loaded, total: event.total, percent });
+      });
+    }
+
+    xhr.onload = () => {
+      cleanupSignal();
+      let payload = null;
+      const contentType = xhr.getResponseHeader('content-type') || '';
+      if (contentType.includes('application/json') && xhr.responseText) {
+        try {
+          payload = JSON.parse(xhr.responseText);
+        } catch {
+          payload = null;
+        }
+      }
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(payload);
+        return;
+      }
+
+      reject(createHttpApiError(xhr.status, payload, normalizedEndpoint));
+    };
+
+    xhr.onerror = () => {
+      cleanupSignal();
+      reject(
+        new ApiError(
+          'Unable to connect to the TravelMap India backend server.',
+          0,
+          'NETWORK_ERROR'
+        )
+      );
+    };
+
+    xhr.onabort = () => {
+      cleanupSignal();
+      reject(new ApiError('Request was cancelled or timed out.', 408, 'REQUEST_ABORTED'));
+    };
+
+    xhr.send(formData);
+  });
+};
+
+export const uploadApi = {
+  uploadImages: (files, { memoryId, onProgress, signal } = {}) => {
+    const fileList = Array.from(files || []).filter(Boolean);
+    if (fileList.length === 0) {
+      return Promise.reject(
+        new ApiError('Select at least one image file to upload.', 400, 'NO_FILES_SELECTED')
+      );
+    }
+
+    const formData = new FormData();
+    for (const file of fileList) {
+      formData.append('images', file);
+    }
+    if (typeof memoryId === 'string' && memoryId.trim()) {
+      formData.append('memoryId', memoryId.trim());
+    }
+
+    if (typeof onProgress === 'function' && typeof XMLHttpRequest !== 'undefined') {
+      return uploadFormDataWithProgress('/api/uploads/images', formData, { onProgress, signal });
+    }
+
+    return apiRequest('/api/uploads/images', {
+      method: 'POST',
+      body: formData,
+      signal,
+    });
+  },
+  deleteImage: (photoId, signal) =>
+    apiRequest(`/api/uploads/images/${encodeURIComponent(photoId)}`, {
+      method: 'DELETE',
+      signal,
+    }),
 };

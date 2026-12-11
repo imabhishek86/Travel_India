@@ -7,6 +7,7 @@ const PageHeader = ({
   description,
   backTo = '/',
   backLabel = 'Back to Map',
+  onBack = null,
   rightLinks = [],
   badge = null,
   actions = null,
@@ -14,12 +15,26 @@ const PageHeader = ({
 }) => {
   return (
     <>
-      {(backTo || rightLinks.length > 0) && (
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-          {backTo ? (
+      {(backTo || onBack || rightLinks.length > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+          {onBack ? (
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center text-sm font-medium text-stone-500 hover:text-[#D93608] transition-colors group rounded-md px-1 py-0.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608]"
+            >
+              <span
+                className="mr-1.5 transform group-hover:-translate-x-0.5 transition-transform"
+                aria-hidden="true"
+              >
+                ←
+              </span>
+              {backLabel}
+            </button>
+          ) : backTo ? (
             <Link
               to={backTo}
-              className="inline-flex items-center text-sm font-medium text-stone-500 hover:text-orange-700 transition-colors group rounded-md px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+              className="inline-flex items-center text-sm font-medium text-stone-500 hover:text-[#D93608] transition-colors group rounded-md px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608]"
             >
               <span
                 className="mr-1.5 transform group-hover:-translate-x-0.5 transition-transform"
@@ -39,10 +54,10 @@ const PageHeader = ({
                 <Link
                   key={item.to}
                   to={item.to}
-                  className={`font-medium transition-colors rounded-md px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 ${
+                  className={`font-medium transition-colors rounded-md px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] ${
                     idx === 0
-                      ? 'text-orange-700 hover:text-orange-800'
-                      : 'text-stone-500 hover:text-orange-700'
+                      ? 'text-[#D93608] hover:text-[#B52800]'
+                      : 'text-stone-500 hover:text-[#D93608]'
                   }`}
                 >
                   {item.label} →
@@ -53,20 +68,20 @@ const PageHeader = ({
         </div>
       )}
 
-      <header className="mb-8 border-b border-stone-200/90 pb-6">
+      <section aria-label={title} className="mb-8 border-b border-[#E9E3D9] pb-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div className="space-y-2 max-w-2xl">
             {(eyebrow || badge) && (
               <div className="flex flex-wrap items-center gap-2">
                 {eyebrow && (
-                  <span className="text-orange-700 text-xs font-bold uppercase tracking-[0.14em]">
+                  <span className="text-[#D93608] text-xs font-bold uppercase tracking-[0.16em]">
                     {eyebrow}
                   </span>
                 )}
                 {badge}
               </div>
             )}
-            <h1 className="text-3xl sm:text-4xl font-bold font-serif text-stone-800 tracking-tight leading-[1.15]">
+            <h1 className="text-3xl sm:text-4xl font-bold font-serif text-[#292521] tracking-tight leading-[1.12]">
               {title}
             </h1>
             {description && (
@@ -78,7 +93,7 @@ const PageHeader = ({
           {actions && <div className="shrink-0">{actions}</div>}
         </div>
         {children}
-      </header>
+      </section>
     </>
   );
 };

@@ -43,14 +43,29 @@ export const AuthProvider = ({ children }) => {
         }
       });
 
+    const handleAuthExpired = () => {
+      setInMemoryCsrfToken('');
+      setUser(null);
+    };
+
+    window.addEventListener('travelmap-auth-expired', handleAuthExpired);
+
     return () => {
       isMounted = false;
       controller.abort();
+      window.removeEventListener('travelmap-auth-expired', handleAuthExpired);
     };
   }, []);
 
-  const register = useCallback(async ({ name, email, password, profileImage }) => {
-    const response = await authApi.register({ name, email, password, profileImage });
+  const register = useCallback(async ({ fullName, name, email, password, confirmPassword, profileImage }) => {
+    const response = await authApi.register({
+      fullName,
+      name,
+      email,
+      password,
+      confirmPassword,
+      profileImage,
+    });
     const createdUser = response?.data?.user || null;
     setUser(createdUser);
     return createdUser;

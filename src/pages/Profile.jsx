@@ -1,8 +1,16 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useMemo } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import PageHeader from '../components/ui/PageHeader';
+import StatCard from '../components/ui/StatCard';
+import { PrimaryButton } from '../components/ui/Buttons';
 import { useAuth } from '../hooks/useAuth';
+import { useMemoriesWithPhotos } from '../hooks/useMemoriesWithPhotos';
+import { DEFAULT_DEMO_LOCATIONS } from '../data/locations';
+import { isSubscriptionActive } from '../utils/subscription';
 import {
+  BADGE_ACCENT_CLASS,
+  BADGE_NEUTRAL_CLASS,
+  BADGE_SUCCESS_CLASS,
   BTN_SECONDARY_CLASS,
   CARD_CLASS,
   CONTAINER_NARROW_CLASS,
@@ -19,10 +27,37 @@ const formatAccountDate = (isoDate) => {
   });
 };
 
+const getPlacesCount = () => {
+  try {
+    const saved = localStorage.getItem('travelMapLocations');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed.length;
+    }
+  } catch {
+    // fallback
+  }
+  return DEFAULT_DEMO_LOCATIONS.length;
+};
+
 const Profile = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const { memories, photoUrls } = useMemoriesWithPhotos();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  const isPlusActive = isSubscriptionActive();
+  const placesCount = useMemo(() => getPlacesCount(), []);
+  const photosCount = useMemo(() => {
+    const ids = new Set();
+    memories.forEach((m) => {
+      if (!Array.isArray(m.photoIds)) return;
+      m.photoIds.forEach((pid) => {
+        if (photoUrls[pid]) ids.add(pid);
+      });
+    });
+    return ids.size;
+  }, [memories, photoUrls]);
 
   const handleLogout = async () => {
     setIsLoggingOut(true);
@@ -37,85 +72,148 @@ const Profile = () => {
 
   return (
     <main className={`${CONTAINER_NARROW_CLASS} space-y-6`}>
-        <PageHeader
-          eyebrow="Account"
-          title="Traveler Profile"
-          description="Manage your active TravelMap India account session."
-          rightLinks={[
-            { to: '/memories', label: 'Memories Gallery' },
-            { to: '/memory-map', label: 'Memory Map' },
-          ]}
-        />
+      <PageHeader
+        eyebrow="Traveler Account"
+        title="Traveler Profile"
+        description="Manage your active TravelMap India account session and review your journal footprint."
+        rightLinks={[
+          { to: '/my-travels', label: 'My Travels' },
+          { to: '/memories', label: 'Memories Gallery' },
+          { to: '/premium', label: 'TravelMap Plus' },
+        ]}
+      />
 
-        <section
-          aria-label="Authenticated User Details"
-          className={`${CARD_CLASS} p-6 sm:p-8 space-y-6`}
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-stone-100">
-            <div className="flex items-center gap-4 min-w-0">
-              {user?.profileImage ? (
-                <img
-                  src={user.profileImage}
-                  alt={user.name || 'User avatar'}
-                  className="w-14 h-14 rounded-full object-cover border border-stone-200 shrink-0"
-                />
-              ) : (
-                <div
-                  className="w-14 h-14 rounded-full bg-orange-100 border border-orange-200 text-orange-800 flex items-center justify-center text-xl font-bold font-serif shrink-0"
-                  aria-hidden="true"
-                >
-                  {initial}
-                </div>
-              )}
+      {/* Profile Identity Card */}
+      <section
+        aria-label="Authenticated User Details"
+        className={`${CARD_CLASS} p-6 sm:p-8 space-y-6`}
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-[#F3EFE6]">
+          <div className="flex items-center gap-4 min-w-0">
+            {user?.profileImage ? (
+              <img
+                src={user.profileImage}
+                alt={user.name || 'User avatar'}
+                className="w-16 h-16 rounded-full object-cover border-2 border-[#E9E3D9] shrink-0"
+              />
+            ) : (
+              <div
+                className="w-16 h-16 rounded-full bg-gradient-to-br from-[#FFF5F0] to-[#FFE7DC] border border-orange-200/90 text-[#C92D00] flex items-center justify-center text-2xl font-bold font-serif shrink-0 shadow-2xs"
+                aria-hidden="true"
+              >
+                {initial}
+              </div>
+            )}
 
-              <div className="min-w-0">
-                <h2 className="text-xl font-bold font-serif text-stone-800 truncate">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xl sm:text-2xl font-bold font-serif text-[#292521] truncate">
                   {user?.name || 'Traveler'}
                 </h2>
-                <p className="text-sm text-stone-500 truncate">{user?.email || '—'}</p>
+                {isPlusActive ? (
+                  <span className={BADGE_SUCCESS_CLASS}>TravelMap Plus</span>
+                ) : (
+                  <span className={BADGE_NEUTRAL_CLASS}>Free Plan</span>
+                )}
               </div>
+              <p className="text-sm text-stone-500 truncate">{user?.email || '—'}</p>
             </div>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              disabled={isLoggingOut}
-              className={`${BTN_SECONDARY_CLASS} self-start sm:self-center shrink-0`}
-            >
-              {isLoggingOut ? 'Logging out...' : 'Logout'}
-            </button>
           </div>
 
-          <dl className="grid grid-cols-1 sm:grid-cols-3 gap-5 text-sm">
-            <div>
-              <dt className="text-xs font-bold uppercase tracking-wider text-stone-400">
-                Full Name
-              </dt>
-              <dd className="text-stone-800 font-medium mt-1">
-                {user?.name || '—'}
-              </dd>
-            </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            disabled={isLoggingOut}
+            className={`${BTN_SECONDARY_CLASS} self-start sm:self-center shrink-0`}
+          >
+            {isLoggingOut ? 'Logging out...' : 'Logout'}
+          </button>
+        </div>
 
-            <div>
-              <dt className="text-xs font-bold uppercase tracking-wider text-stone-400">
-                Email Address
-              </dt>
-              <dd className="text-stone-800 font-medium mt-1 break-all">
-                {user?.email || '—'}
-              </dd>
-            </div>
+        <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 text-sm">
+          <div>
+            <dt className="text-[11px] font-bold uppercase tracking-[0.12em] text-stone-500">
+              Full Name
+            </dt>
+            <dd className="text-[#292521] font-semibold mt-1">
+              {user?.name || '—'}
+            </dd>
+          </div>
 
-            <div>
-              <dt className="text-xs font-bold uppercase tracking-wider text-stone-400">
-                Account Created
-              </dt>
-              <dd className="text-stone-800 font-medium mt-1">
-                {formatAccountDate(user?.createdAt)}
-              </dd>
-            </div>
-          </dl>
-        </section>
-      </main>
+          <div>
+            <dt className="text-[11px] font-bold uppercase tracking-[0.12em] text-stone-500">
+              Email Address
+            </dt>
+            <dd className="text-[#292521] font-medium mt-1 break-all">
+              {user?.email || '—'}
+            </dd>
+          </div>
+
+          <div>
+            <dt className="text-[11px] font-bold uppercase tracking-[0.12em] text-stone-500">
+              Account Created
+            </dt>
+            <dd className="text-[#292521] font-medium mt-1">
+              {formatAccountDate(user?.createdAt)}
+            </dd>
+          </div>
+
+          <div>
+            <dt className="text-[11px] font-bold uppercase tracking-[0.12em] text-stone-500">
+              Membership
+            </dt>
+            <dd className="mt-1">
+              <Link
+                to="/premium"
+                className="text-sm font-semibold text-[#D93608] hover:text-[#B52800] transition-colors"
+              >
+                {isPlusActive ? 'TravelMap Plus Active →' : 'Upgrade to Plus →'}
+              </Link>
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      {/* Personal Journal Summary */}
+      <section aria-label="Journal Footprint" className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <StatCard
+          label="Places Visited"
+          value={placesCount}
+          sublabel="Pinned across India"
+        />
+        <StatCard
+          label="Memories Added"
+          value={memories.length}
+          sublabel="Journal entries"
+          accent
+        />
+        <StatCard
+          label="Photos Saved"
+          value={photosCount}
+          sublabel="In browser gallery"
+        />
+      </section>
+
+      {/* Quick Journal Shortcuts */}
+      <section className={`${CARD_CLASS} p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
+        <div className="space-y-1">
+          <span className={BADGE_ACCENT_CLASS}>Your Journal</span>
+          <h2 className="text-lg sm:text-xl font-bold font-serif text-[#292521] tracking-tight pt-1">
+            Continue documenting your travels
+          </h2>
+          <p className="text-xs sm:text-sm text-stone-600">
+            Jump back to the interactive map or browse your timeline and memories gallery.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <PrimaryButton to="/">Open India Map</PrimaryButton>
+          <Link to="/memories" className={BTN_SECONDARY_CLASS}>
+            Memories Gallery
+          </Link>
+        </div>
+      </section>
+    </main>
   );
 };
 

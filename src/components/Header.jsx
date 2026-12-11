@@ -5,7 +5,7 @@ import { useAuth } from '../hooks/useAuth';
 const PRIMARY_NAV_ITEMS = [
   { to: '/', label: 'Home', end: true },
   { to: '/timeline', label: 'Timeline' },
-  { to: '/timeline', label: 'My Travels', matchExactPath: false },
+  { to: '/my-travels', label: 'My Travels' },
   { to: '/memories', label: 'Memories' },
 ];
 
@@ -42,11 +42,19 @@ const EXPLORE_NAV_ITEMS = [
   },
 ];
 
-const getDesktopNavClass = ({ isActive }) =>
-  `whitespace-nowrap px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] ${
-    isActive
-      ? 'text-[#C92D00] bg-orange-50/90 font-semibold'
-      : 'text-stone-600 hover:text-[#292521] hover:bg-[#F3EFE6]/80'
+const getDesktopNavClass = (isHeroOverlay) => ({ isActive }) =>
+  `whitespace-nowrap px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 ${
+    isHeroOverlay
+      ? `focus-visible:ring-white ${
+          isActive
+            ? 'text-white bg-white/20 font-semibold'
+            : 'text-white/90 hover:text-white hover:bg-white/15'
+        }`
+      : `focus-visible:ring-[#D93608] ${
+          isActive
+            ? 'text-[#C92D00] bg-orange-50/90 font-semibold'
+            : 'text-stone-600 hover:text-[#292521] hover:bg-[#F3EFE6]/80'
+        }`
   }`;
 
 const getMobileNavClass = ({ isActive }) =>
@@ -63,6 +71,23 @@ const Header = () => {
 
   const [openMenu, setOpenMenu] = useState({ type: null, path: '' });
   const [isMobileExploreOpen, setIsMobileExploreOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(() =>
+    typeof window !== 'undefined' ? window.scrollY > 40 : false
+  );
+
+  const isHome = location.pathname === '/';
+  const isHeroOverlay = isHome && !isScrolled;
+  const desktopNavClass = getDesktopNavClass(isHeroOverlay);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleScroll = () => {
+      setIsScrolled(window.scrollY > 40);
+    };
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, [location.pathname]);
 
   const isExploreOpen = openMenu.type === 'explore' && openMenu.path === location.pathname;
   const isUserMenuOpen = openMenu.type === 'user' && openMenu.path === location.pathname;
@@ -186,9 +211,13 @@ const Header = () => {
       navigate('/');
       return;
     }
-    const searchInput = document.querySelector('input[type="text"], input[type="search"]');
+    const exploreEl = document.getElementById('explore-india');
+    if (exploreEl && typeof exploreEl.scrollIntoView === 'function') {
+      exploreEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    const searchInput = document.querySelector('input[aria-label="Search a city or place in India"]');
     if (searchInput && typeof searchInput.focus === 'function') {
-      searchInput.focus();
+      setTimeout(() => searchInput.focus({ preventScroll: true }), 250);
     }
   };
 
@@ -198,7 +227,13 @@ const Header = () => {
   return (
     <header
       ref={headerRef}
-      className="bg-[#F8F6F1]/95 backdrop-blur-md border-b border-[#E9E3D9] sticky top-0 z-[1200] w-full"
+      className={`${
+        isHome ? 'fixed top-0 left-0 right-0' : 'sticky top-0 w-full'
+      } z-[1200] transition-all duration-300 ${
+        isHeroOverlay
+          ? 'bg-gradient-to-b from-[#292521]/70 via-[#292521]/35 to-transparent border-b border-white/15'
+          : 'bg-[#F8F6F1]/95 backdrop-blur-md border-b border-[#E9E3D9] shadow-[0_6px_24px_-12px_rgba(41,37,33,0.14)]'
+      }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-14 gap-3">
@@ -206,7 +241,9 @@ const Header = () => {
           <div className="flex items-center shrink-0">
             <Link
               to="/"
-              className="inline-flex items-center gap-2 group rounded-lg px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] whitespace-nowrap"
+              className={`inline-flex items-center gap-2 group rounded-lg px-1 py-1 focus-visible:outline-none focus-visible:ring-2 whitespace-nowrap ${
+                isHeroOverlay ? 'focus-visible:ring-white' : 'focus-visible:ring-[#D93608]'
+              }`}
             >
               <span
                 className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#E64A19] to-[#C92D00] text-white flex items-center justify-center shadow-2xs group-hover:from-[#D93608] group-hover:to-[#B52800] transition-all"
@@ -225,7 +262,13 @@ const Header = () => {
                   />
                 </svg>
               </span>
-              <span className="text-base xl:text-lg font-bold font-serif text-[#292521] tracking-tight group-hover:text-[#C92D00] transition-colors">
+              <span
+                className={`text-base xl:text-lg font-bold font-serif tracking-tight transition-colors ${
+                  isHeroOverlay
+                    ? 'text-white group-hover:text-orange-100'
+                    : 'text-[#292521] group-hover:text-[#C92D00]'
+                }`}
+              >
                 TravelMap India
               </span>
             </Link>
@@ -241,7 +284,7 @@ const Header = () => {
                 key={item.label}
                 to={item.to}
                 end={Boolean(item.end)}
-                className={getDesktopNavClass}
+                className={desktopNavClass}
               >
                 {item.label}
               </NavLink>
@@ -260,10 +303,18 @@ const Header = () => {
                 aria-expanded={isExploreOpen}
                 aria-controls="desktop-explore-menu"
                 onClick={() => toggleMenu('explore')}
-                className={`inline-flex items-center gap-1 whitespace-nowrap px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] ${
-                  isExploreOpen || isExploreRouteActive
-                    ? 'text-[#C92D00] bg-orange-50/90 font-semibold'
-                    : 'text-stone-600 hover:text-[#292521] hover:bg-[#F3EFE6]/80'
+                className={`inline-flex items-center gap-1 whitespace-nowrap px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${
+                  isHeroOverlay
+                    ? `focus-visible:ring-white ${
+                        isExploreOpen || isExploreRouteActive
+                          ? 'text-white bg-white/20 font-semibold'
+                          : 'text-white/90 hover:text-white hover:bg-white/15'
+                      }`
+                    : `focus-visible:ring-[#D93608] ${
+                        isExploreOpen || isExploreRouteActive
+                          ? 'text-[#C92D00] bg-orange-50/90 font-semibold'
+                          : 'text-stone-600 hover:text-[#292521] hover:bg-[#F3EFE6]/80'
+                      }`
                 }`}
               >
                 <span>Explore</span>
@@ -286,7 +337,7 @@ const Header = () => {
                   id="desktop-explore-menu"
                   role="menu"
                   aria-label="Explore TravelMap India"
-                  className="tm-dropdown-enter absolute left-1/2 -translate-x-1/2 mt-2.5 w-72 bg-white border border-stone-200/95 rounded-2xl shadow-[0_18px_40px_-12px_rgba(28,25,23,0.16)] p-2 z-[1300]"
+                  className="tm-dropdown-enter absolute left-1/2 -translate-x-1/2 mt-2.5 w-72 bg-white border border-[#E9E3D9] rounded-2xl shadow-[0_18px_40px_-12px_rgba(41,37,33,0.16)] p-2 z-[1300]"
                 >
                   <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-stone-400">
                     Journal Tools & Pages
@@ -299,10 +350,10 @@ const Header = () => {
                         role="menuitem"
                         onClick={closeAllMenus}
                         className={({ isActive }) =>
-                          `block px-3 py-2 rounded-xl transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 ${
+                          `block px-3 py-2 rounded-xl transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] ${
                             isActive
-                              ? 'bg-orange-50 text-orange-900'
-                              : 'text-stone-700 hover:bg-stone-50 hover:text-stone-900'
+                              ? 'bg-orange-50/90 text-[#C92D00]'
+                              : 'text-[#292521] hover:bg-[#F8F6F1] hover:text-[#292521]'
                           }`
                         }
                       >
@@ -318,7 +369,7 @@ const Header = () => {
                             </div>
                             {isActive && (
                               <span
-                                className="w-1.5 h-1.5 rounded-full bg-orange-700 shrink-0"
+                                className="w-1.5 h-1.5 rounded-full bg-[#D93608] shrink-0"
                                 aria-hidden="true"
                               />
                             )}
@@ -337,10 +388,18 @@ const Header = () => {
             <NavLink
               to="/premium"
               className={({ isActive }) =>
-                `whitespace-nowrap px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] ${
-                  isActive
-                    ? 'text-[#C92D00] bg-orange-50 font-semibold'
-                    : 'text-stone-600 hover:text-[#C92D00] hover:bg-orange-50/60'
+                `whitespace-nowrap px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 ${
+                  isHeroOverlay
+                    ? `focus-visible:ring-white ${
+                        isActive
+                          ? 'text-white bg-white/20 font-semibold'
+                          : 'text-white/90 hover:text-white hover:bg-white/15'
+                      }`
+                    : `focus-visible:ring-[#D93608] ${
+                        isActive
+                          ? 'text-[#C92D00] bg-orange-50 font-semibold'
+                          : 'text-stone-600 hover:text-[#C92D00] hover:bg-orange-50/60'
+                      }`
                 }`
               }
             >
@@ -348,7 +407,11 @@ const Header = () => {
             </NavLink>
 
             {!isLoading && (
-              <div className="flex items-center gap-1.5 pl-2 border-l border-[#E9E3D9]">
+              <div
+                className={`flex items-center gap-1.5 pl-2 border-l ${
+                  isHeroOverlay ? 'border-white/25' : 'border-[#E9E3D9]'
+                }`}
+              >
                 {isAuthenticated ? (
                   <div ref={userMenuContainerRef} className="relative">
                     <button
@@ -358,7 +421,11 @@ const Header = () => {
                       aria-expanded={isUserMenuOpen}
                       aria-controls="desktop-user-menu"
                       onClick={() => toggleMenu('user')}
-                      className="inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-full border border-[#E9E3D9] bg-white hover:border-[#D93608]/40 text-[13px] font-medium text-[#292521] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608]"
+                      className={`inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-full border text-[13px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${
+                        isHeroOverlay
+                          ? 'border-white/30 bg-white/15 text-white hover:bg-white/25 focus-visible:ring-white'
+                          : 'border-[#E9E3D9] bg-white hover:border-[#D93608]/40 text-[#292521] focus-visible:ring-[#D93608]'
+                      }`}
                     >
                       <span
                         className="w-5 h-5 rounded-full bg-orange-100 text-[#C92D00] text-[11px] font-bold flex items-center justify-center"
@@ -368,9 +435,9 @@ const Header = () => {
                       </span>
                       <span className="max-w-[85px] truncate">{firstName}</span>
                       <svg
-                        className={`w-3.5 h-3.5 text-stone-400 transition-transform duration-200 ${
-                          isUserMenuOpen ? 'rotate-180' : ''
-                        }`}
+                        className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                          isHeroOverlay ? 'text-white/80' : 'text-stone-400'
+                        } ${isUserMenuOpen ? 'rotate-180' : ''}`}
                         fill="none"
                         viewBox="0 0 24 24"
                         stroke="currentColor"
@@ -423,16 +490,24 @@ const Header = () => {
                   </div>
                 ) : (
                   <>
-                    <NavLink to="/login" className={getDesktopNavClass}>
+                    <NavLink to="/login" className={desktopNavClass}>
                       Login
                     </NavLink>
                     <NavLink
                       to="/register"
                       className={({ isActive }) =>
-                        `whitespace-nowrap px-2.5 py-1.5 rounded-lg text-[13px] font-medium border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] ${
-                          isActive
-                            ? 'bg-orange-50 border-[#D93608]/50 text-[#C92D00] font-semibold'
-                            : 'bg-white border-[#E9E3D9] text-[#292521] hover:border-[#D93608]/50 hover:text-[#C92D00]'
+                        `whitespace-nowrap px-2.5 py-1.5 rounded-lg text-[13px] font-medium border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 ${
+                          isHeroOverlay
+                            ? `focus-visible:ring-white ${
+                                isActive
+                                  ? 'bg-white text-[#292521] border-white font-semibold'
+                                  : 'bg-white/15 border-white/30 text-white hover:bg-white/25'
+                              }`
+                            : `focus-visible:ring-[#D93608] ${
+                                isActive
+                                  ? 'bg-orange-50 border-[#D93608]/50 text-[#C92D00] font-semibold'
+                                  : 'bg-white border-[#E9E3D9] text-[#292521] hover:border-[#D93608]/50 hover:text-[#C92D00]'
+                              }`
                         }`
                       }
                     >
@@ -465,7 +540,11 @@ const Header = () => {
             <button
               type="button"
               onClick={() => toggleMenu('mobile')}
-              className="text-stone-700 hover:text-orange-800 hover:bg-stone-100 p-2 rounded-xl transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+              className={`p-2 rounded-xl transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${
+                isHeroOverlay
+                  ? 'text-white hover:bg-white/15 focus-visible:ring-white'
+                  : 'text-stone-700 hover:text-[#C92D00] hover:bg-[#F3EFE6] focus-visible:ring-[#D93608]'
+              }`}
               aria-label={isMobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
               aria-expanded={isMobileMenuOpen}
               aria-controls="mobile-navigation"
@@ -487,7 +566,7 @@ const Header = () => {
         <nav
           id="mobile-navigation"
           aria-label="Mobile Navigation"
-          className="tm-dropdown-enter lg:hidden bg-[#faf9f6] border-t border-stone-200 shadow-xl absolute left-0 right-0 max-h-[calc(100vh-4rem)] overflow-y-auto z-[1250]"
+          className="tm-dropdown-enter lg:hidden bg-[#F8F6F1] border-t border-[#E9E3D9] shadow-xl absolute left-0 right-0 max-h-[calc(100vh-4rem)] overflow-y-auto z-[1250]"
         >
           <div className="px-4 py-4 space-y-2 max-w-2xl mx-auto">
             <div className="space-y-1">
@@ -513,16 +592,16 @@ const Header = () => {
             </div>
 
             {/* Expandable Explore Group */}
-            <div className="pt-1 border-t border-stone-200/80">
+            <div className="pt-1 border-t border-[#E9E3D9]">
               <button
                 type="button"
                 aria-expanded={isMobileExploreOpen}
                 aria-controls="mobile-explore-group"
                 onClick={() => setIsMobileExploreOpen((prev) => !prev)}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 ${
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] ${
                   isExploreRouteActive
-                    ? 'text-orange-800 bg-orange-50/70 font-semibold'
-                    : 'text-stone-700 hover:bg-stone-100/80'
+                    ? 'text-[#C92D00] bg-orange-50/80 font-semibold'
+                    : 'text-[#292521] hover:bg-[#F3EFE6]/80'
                 }`}
               >
                 <span>Explore</span>
@@ -543,7 +622,7 @@ const Header = () => {
               {isMobileExploreOpen && (
                 <div
                   id="mobile-explore-group"
-                  className="mt-1 pl-3 ml-3 border-l border-stone-200 space-y-1"
+                  className="mt-1 pl-3 ml-3 border-l border-[#E9E3D9] space-y-1"
                 >
                   {EXPLORE_NAV_ITEMS.map((item) => (
                     <NavLink
@@ -560,7 +639,7 @@ const Header = () => {
             </div>
 
             {/* Account & Primary CTA */}
-            <div className="pt-3 border-t border-stone-200/80 space-y-2.5">
+            <div className="pt-3 border-t border-[#E9E3D9] space-y-2.5">
               {!isLoading && (
                 <div className="space-y-1">
                   {isAuthenticated ? (
@@ -575,7 +654,7 @@ const Header = () => {
                       <button
                         type="button"
                         onClick={handleLogout}
-                        className="w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium text-stone-700 hover:text-red-700 hover:bg-red-50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+                        className="w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium text-[#292521] hover:text-red-700 hover:bg-red-50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608]"
                       >
                         Logout
                       </button>
@@ -585,14 +664,14 @@ const Header = () => {
                       <NavLink
                         to="/login"
                         onClick={closeAllMenus}
-                        className="text-center px-3.5 py-2.5 rounded-xl text-sm font-medium text-stone-700 bg-white border border-stone-200 hover:border-stone-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+                        className="text-center px-3.5 py-2.5 rounded-xl text-sm font-medium text-[#292521] bg-white border border-[#E9E3D9] hover:border-[#d6cdc0] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608]"
                       >
                         Login
                       </NavLink>
                       <NavLink
                         to="/register"
                         onClick={closeAllMenus}
-                        className="text-center px-3.5 py-2.5 rounded-xl text-sm font-semibold text-orange-800 bg-orange-50 border border-orange-200 hover:bg-orange-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+                        className="text-center px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[#C92D00] bg-orange-50 border border-orange-200 hover:bg-orange-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608]"
                       >
                         Register
                       </NavLink>
@@ -604,7 +683,7 @@ const Header = () => {
               <button
                 type="button"
                 onClick={handleAddMemoryClick}
-                className="w-full bg-orange-700 hover:bg-orange-800 text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
+                className="w-full bg-gradient-to-r from-[#E64A19] to-[#C92D00] hover:from-[#D93608] hover:to-[#B52800] text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition-all shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608] focus-visible:ring-offset-2"
               >
                 + Add Memory
               </button>

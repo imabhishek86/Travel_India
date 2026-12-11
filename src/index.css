@@ -7,13 +7,13 @@
 }
 
 :root {
-  --tm-bg: #faf9f6;
+  --tm-bg: #f8f6f1;
   --tm-surface: #ffffff;
-  --tm-surface-muted: #f4f1ea;
-  --tm-text: #292524;
+  --tm-surface-muted: #f3efe6;
+  --tm-text: #292521;
   --tm-text-muted: #57534e;
-  --tm-accent: #c2410c;
-  --tm-border: #e7e5e4;
+  --tm-accent: #d93608;
+  --tm-border: #e9e3d9;
 }
 
 html,
@@ -62,6 +62,11 @@ h6,
 
 .leaflet-tooltip-top::before {
   border-top-color: #e9e3d9;
+}
+
+.tm-custom-marker {
+  background: transparent;
+  border: none;
 }
 
 @keyframes tmFadeSlideDown {

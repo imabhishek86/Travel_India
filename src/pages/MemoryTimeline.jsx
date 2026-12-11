@@ -1,13 +1,25 @@
 import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import PageHeader from '../components/ui/PageHeader';
+import StatCard from '../components/ui/StatCard';
+import FilterBar from '../components/ui/FilterBar';
+import EmptyState from '../components/ui/EmptyState';
+import StatusBanner from '../components/ui/StatusBanner';
 import AddMemoryModal from '../components/AddMemoryModal';
 import MemoryDetailsModal from '../components/MemoryDetailsModal';
 import {
   useMemoriesWithPhotos,
   formatMemoryDate,
 } from '../hooks/useMemoriesWithPhotos';
-import { CONTAINER_NARROW_CLASS } from '../styles/designTokens';
+import {
+  BADGE_ACCENT_CLASS,
+  BADGE_NEUTRAL_CLASS,
+  CARD_INTERACTIVE_CLASS,
+  CONTAINER_WIDE_CLASS,
+  INPUT_CLASS,
+  LABEL_CLASS,
+  SELECT_CLASS,
+} from '../styles/designTokens';
 
 const MONTH_NAMES = [
   'January',
@@ -47,6 +59,7 @@ const MemoryTimeline = () => {
   const { memories, photoUrls, refreshMemories, deleteMemoryWithImages } =
     useMemoriesWithPhotos();
 
+  const [searchQuery, setSearchQuery] = useState('');
   const [selectedYear, setSelectedYear] = useState('All');
   const [selectedLocation, setSelectedLocation] = useState('All');
   const [sortOrder, setSortOrder] = useState('newest'); // 'newest' | 'oldest'
@@ -72,6 +85,19 @@ const MemoryTimeline = () => {
     return Array.from(names).sort((a, b) => a.localeCompare(b));
   }, [memories]);
 
+  const totalPhotosCount = useMemo(() => {
+    const uniquePhotoIds = new Set();
+    memories.forEach((memory) => {
+      if (!Array.isArray(memory.photoIds)) return;
+      memory.photoIds.forEach((pid) => {
+        if (typeof pid === 'string' && photoUrls[pid]) {
+          uniquePhotoIds.add(pid);
+        }
+      });
+    });
+    return uniquePhotoIds.size;
+  }, [memories, photoUrls]);
+
   const effectiveSelectedYear =
     selectedYear === 'All' || availableYears.includes(selectedYear)
       ? selectedYear
@@ -83,7 +109,13 @@ const MemoryTimeline = () => {
       : 'All';
 
   const filteredMemories = useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+
     return memories.filter((memory) => {
+      const titleMatch = (memory.title || '').toLowerCase().includes(normalizedQuery);
+      const locationTextMatch = (memory.locationName || '').toLowerCase().includes(normalizedQuery);
+      const matchesSearch = !normalizedQuery || titleMatch || locationTextMatch;
+
       const parsed = parseMemoryYearMonth(memory.visitDate);
       const matchesYear =
         effectiveSelectedYear === 'All' ||
@@ -93,9 +125,9 @@ const MemoryTimeline = () => {
         effectiveSelectedLocation === 'All' ||
         memory.locationName === effectiveSelectedLocation;
 
-      return matchesYear && matchesLocation;
+      return matchesSearch && matchesYear && matchesLocation;
     });
-  }, [memories, effectiveSelectedYear, effectiveSelectedLocation]);
+  }, [memories, searchQuery, effectiveSelectedYear, effectiveSelectedLocation]);
 
   const { yearGroups, undatedMemories } = useMemo(() => {
     const yearMap = new Map();
@@ -176,11 +208,13 @@ const MemoryTimeline = () => {
   }, [filteredMemories, sortOrder]);
 
   const hasActiveFilters =
+    searchQuery.trim() !== '' ||
     effectiveSelectedYear !== 'All' ||
     effectiveSelectedLocation !== 'All' ||
     sortOrder !== 'newest';
 
   const handleClearFilters = () => {
+    setSearchQuery('');
     setSelectedYear('All');
     setSelectedLocation('All');
     setSortOrder('newest');
@@ -203,6 +237,8 @@ const MemoryTimeline = () => {
     const photoIds = Array.isArray(memory.photoIds) ? memory.photoIds : [];
     const firstAvailablePhotoId = photoIds.find((pid) => Boolean(photoUrls[pid]));
     const thumbnailUrl = firstAvailablePhotoId ? photoUrls[firstAvailablePhotoId] : null;
+    const verifiedCount = photoIds.filter((pid) => Boolean(photoUrls[pid])).length;
+    const displayPhotoCount = verifiedCount || photoIds.length;
 
     return (
       <article
@@ -211,25 +247,27 @@ const MemoryTimeline = () => {
         className="relative group cursor-pointer"
         aria-label={`${memory.title}, ${memory.locationName}, visited ${formatMemoryDate(memory.visitDate)}`}
       >
-        {/* Timeline Bullet Node */}
+        {/* Editorial Timeline Node */}
         <span
-          className="absolute -left-[31px] sm:-left-[39px] top-5 w-4 h-4 rounded-full bg-orange-600 border-4 border-[#faf9f6] shadow-2xs group-hover:scale-125 group-hover:bg-orange-700 transition-all"
+          className="absolute -left-[27px] sm:-left-[39px] top-6 w-4 h-4 rounded-full bg-[#D93608] border-4 border-[#F8F6F1] shadow-2xs group-hover:scale-125 group-hover:bg-[#B52800] transition-all"
           aria-hidden="true"
         />
 
-        <div className="bg-white border border-stone-200 hover:border-orange-300 rounded-2xl p-4 sm:p-5 shadow-2xs hover:shadow-md transition-all flex flex-col sm:flex-row gap-4">
-          {/* Thumbnail */}
-          <div className="relative w-full sm:w-40 md:w-44 h-44 sm:h-32 rounded-xl overflow-hidden bg-[#f4f1ea] border border-stone-100 shrink-0">
+        <div className={`${CARD_INTERACTIVE_CLASS} p-4 sm:p-5 lg:p-6 flex flex-col sm:flex-row gap-4 sm:gap-6`}>
+          {/* Large Responsive Photograph */}
+          <div className="relative w-full sm:w-52 md:w-60 lg:w-64 aspect-[16/10] sm:aspect-[4/3] rounded-xl overflow-hidden bg-[#F3EFE6] border border-[#E9E3D9] shrink-0">
             {thumbnailUrl ? (
               <img
                 src={thumbnailUrl}
                 alt={memory.title}
-                className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                loading="lazy"
+                decoding="async"
+                className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
               />
             ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center text-stone-400 px-3 text-center">
+              <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#F8F6F1] via-[#F3EFE6] to-[#EDE5D8] text-stone-400 px-3 text-center">
                 <svg
-                  className="w-7 h-7 mb-1 text-stone-300"
+                  className="w-8 h-8 mb-1.5 text-stone-400"
                   fill="none"
                   viewBox="0 0 24 24"
                   stroke="currentColor"
@@ -242,45 +280,43 @@ const MemoryTimeline = () => {
                     d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z"
                   />
                 </svg>
-                <span className="text-[11px] font-medium text-stone-400">No photo</span>
+                <span className="text-[11px] font-medium text-stone-500">Journal Story</span>
               </div>
             )}
 
-            {photoIds.length > 0 && (
-              <span className="absolute bottom-2 right-2 bg-stone-900/75 text-white text-[10px] font-semibold px-2 py-0.5 rounded-full">
-                {photoIds.length} {photoIds.length === 1 ? 'photo' : 'photos'}
+            {displayPhotoCount > 0 && (
+              <span className="absolute bottom-2.5 right-2.5 bg-[#292521]/85 backdrop-blur-xs text-[#F8F6F1] text-[11px] font-semibold px-2.5 py-0.5 rounded-full">
+                {displayPhotoCount} {displayPhotoCount === 1 ? 'photo' : 'photos'}
               </span>
             )}
           </div>
 
-          {/* Card Body */}
-          <div className="flex-1 min-w-0 flex flex-col justify-between gap-2.5">
-            <div className="space-y-1.5">
+          {/* Editorial Story Body */}
+          <div className="flex-1 min-w-0 flex flex-col justify-between gap-3">
+            <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="inline-flex items-center gap-1 font-medium text-orange-800 bg-orange-50 border border-orange-200 px-2 py-0.5 rounded-md truncate max-w-[210px]">
-                  <span aria-hidden="true">📍</span>
+                <span className={`${BADGE_ACCENT_CLASS} max-w-[230px]`}>
                   <span className="truncate">{memory.locationName}</span>
                 </span>
-                <span className="text-stone-500 font-medium shrink-0">
+                <time className="text-stone-500 font-semibold tracking-wide shrink-0">
                   {formatMemoryDate(memory.visitDate)}
-                </span>
+                </time>
               </div>
 
-              <h3 className="text-lg font-bold font-serif text-stone-800 tracking-tight leading-snug break-words">
+              <h3 className="text-xl sm:text-2xl font-bold font-serif text-[#292521] tracking-tight leading-snug break-words">
                 {memory.title}
               </h3>
 
               {memory.description && (
-                <p className="text-xs sm:text-sm text-stone-600 leading-relaxed line-clamp-3">
+                <p className="text-sm text-stone-600 leading-relaxed line-clamp-3">
                   {memory.description}
                 </p>
               )}
             </div>
 
-            <div className="pt-2 border-t border-stone-100 flex items-center justify-between gap-2">
+            <div className="pt-3 border-t border-[#F3EFE6] flex items-center justify-between gap-2">
               <span className="text-xs text-stone-500 font-medium">
-                <span aria-hidden="true">📷 </span>
-                {photoIds.length} {photoIds.length === 1 ? 'photo' : 'photos'}
+                {displayPhotoCount} {displayPhotoCount === 1 ? 'photograph' : 'photographs'}
               </span>
               <button
                 type="button"
@@ -289,7 +325,7 @@ const MemoryTimeline = () => {
                   setSelectedMemory(memory);
                 }}
                 aria-label={`View details for ${memory.title}`}
-                className="text-xs font-semibold text-orange-700 hover:text-orange-800 inline-flex items-center gap-1 cursor-pointer rounded px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+                className="text-xs sm:text-sm font-semibold text-[#D93608] hover:text-[#B52800] inline-flex items-center gap-1 cursor-pointer rounded-lg px-2.5 py-1 hover:bg-orange-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608]"
               >
                 <span>View Details</span>
                 <span aria-hidden="true">→</span>
@@ -303,111 +339,149 @@ const MemoryTimeline = () => {
 
   return (
     <>
-      <main className={CONTAINER_NARROW_CLASS}>
+      <main className={`${CONTAINER_WIDE_CLASS} max-w-5xl`}>
         <PageHeader
-          eyebrow="Chronological Journal"
-          title="Travel Memories Timeline"
-          description="Relive your recorded India travel memories organized by year and month."
+          eyebrow="Chronological Travel Journal"
+          title="Your Journey Through Time"
+          description="Every place, every photograph and every memory tells a story."
           rightLinks={[
             { to: '/memories', label: 'Memories Gallery' },
-            { to: '/timeline', label: 'Places Timeline' },
+            { to: '/memory-map', label: 'Memory Map' },
+            { to: '/timeline', label: 'Travel Timeline' },
           ]}
         >
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 mt-4 text-xs text-stone-500 font-medium">
-            <span>
-              Total Memories: <strong className="text-stone-800">{memories.length}</strong>
-            </span>
-            {memories.length > 0 && (
-              <>
-                <span className="text-stone-300">•</span>
-                <span>
-                  Showing: <strong className="text-stone-800">{filteredMemories.length}</strong>
-                </span>
-              </>
-            )}
+          {/* Real Summary Statistics */}
+          <div
+            aria-label="Memory Timeline Summary"
+            className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 mt-6"
+          >
+            <StatCard
+              label="Total Memories"
+              value={memories.length}
+              sublabel="Preserved stories"
+              icon={
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25"
+                  />
+                </svg>
+              }
+            />
+            <StatCard
+              label="Years of Travel"
+              value={availableYears.length}
+              sublabel="Recorded calendar years"
+              accent
+              icon={
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5"
+                  />
+                </svg>
+              }
+            />
+            <StatCard
+              label="Total Photographs"
+              value={totalPhotosCount}
+              sublabel="Stored in IndexedDB"
+              icon={
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z"
+                  />
+                </svg>
+              }
+            />
           </div>
         </PageHeader>
 
-        {statusMessage && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="mb-6 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-sm text-emerald-900 flex items-center justify-between gap-3"
-          >
-            <div className="flex items-center gap-2.5">
-              <svg
-                className="w-5 h-5 text-emerald-600 shrink-0"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-                aria-hidden="true"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-              </svg>
-              <span>{statusMessage}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setStatusMessage('')}
-              aria-label="Dismiss notification"
-              className="text-emerald-700 hover:text-emerald-900 text-xs font-semibold px-1.5 py-0.5 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
-            >
-              ✕
-            </button>
-          </div>
-        )}
+        <StatusBanner
+          message={statusMessage}
+          onDismiss={() => setStatusMessage('')}
+          className="mb-6"
+        />
 
-        {/* Empty State */}
         {memories.length === 0 ? (
-          <section
-            aria-label="Empty Memories Timeline"
-            className="bg-white border border-stone-200 rounded-2xl p-8 sm:p-14 text-center shadow-2xs"
-          >
-            <div className="w-16 h-16 rounded-full bg-orange-50 border border-orange-200 text-orange-700 flex items-center justify-center mx-auto mb-5 text-2xl">
-              <span aria-hidden="true">🗓️</span>
-            </div>
-            <h2 className="text-xl sm:text-2xl font-bold font-serif text-stone-800 mb-2">
-              No memories in your timeline yet
-            </h2>
-            <p className="text-sm text-stone-600 max-w-md mx-auto mb-6">
-              Select a location on the map and add your first travel memory to see it appear chronologically here.
-            </p>
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => navigate('/')}
-                className="w-full sm:w-auto px-6 py-2.5 rounded-xl text-sm font-semibold text-white bg-orange-700 hover:bg-orange-800 transition-colors shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
-              >
-                Explore India Map
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/memories')}
-                className="w-full sm:w-auto px-6 py-2.5 rounded-xl text-sm font-medium text-stone-700 bg-white border border-stone-300 hover:bg-stone-50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-400"
-              >
-                View Memories Gallery
-              </button>
-            </div>
-          </section>
+          <EmptyState
+            ariaLabel="Empty Memories Timeline"
+            icon={
+              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5"
+                />
+              </svg>
+            }
+            title="No memories in your timeline yet"
+            description="Select a location on the map and add your first travel memory to see your chronological story unfold here."
+            primaryActionLabel="Explore India Map"
+            onPrimaryAction={() => navigate('/')}
+            secondaryActionLabel="View Memories Gallery"
+            onSecondaryAction={() => navigate('/memories')}
+          />
         ) : (
           <div className="space-y-8">
-            {/* Filter & Sort Bar */}
-            <section
-              aria-label="Filter and sort memories timeline"
-              className="bg-white border border-stone-200 rounded-2xl p-4 shadow-2xs space-y-3"
+            <FilterBar
+              ariaLabel="Search, filter, and sort memories timeline"
+              showingCount={filteredMemories.length}
+              totalCount={memories.length}
+              itemLabel="memory"
+              itemPluralLabel="memories"
+              hasActiveFilters={hasActiveFilters}
+              onClearFilters={handleClearFilters}
             >
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {/* Year Filter */}
-                <div>
-                  <label htmlFor="memory-timeline-year" className="block text-[11px] font-bold uppercase tracking-wider text-stone-500 mb-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+                <div className="sm:col-span-2 lg:col-span-5">
+                  <label htmlFor="memory-timeline-search" className={LABEL_CLASS}>
+                    Search
+                  </label>
+                  <div className="relative">
+                    <svg
+                      className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                    <input
+                      id="memory-timeline-search"
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search by title or location..."
+                      className={`${INPUT_CLASS} !h-10 pl-9 pr-8`}
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label="Clear search"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-[#292521] text-xs p-1 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D93608]"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="lg:col-span-2">
+                  <label htmlFor="memory-timeline-year" className={LABEL_CLASS}>
                     Year
                   </label>
                   <select
                     id="memory-timeline-year"
                     value={effectiveSelectedYear}
                     onChange={(e) => setSelectedYear(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-[#faf9f6] focus:bg-white text-sm text-stone-800 focus:outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-600/20 cursor-pointer"
+                    className={SELECT_CLASS}
                   >
                     <option value="All">All Years</option>
                     {availableYears.map((yr) => (
@@ -418,16 +492,15 @@ const MemoryTimeline = () => {
                   </select>
                 </div>
 
-                {/* Location Filter */}
-                <div>
-                  <label htmlFor="memory-timeline-location" className="block text-[11px] font-bold uppercase tracking-wider text-stone-500 mb-1">
+                <div className="lg:col-span-3">
+                  <label htmlFor="memory-timeline-location" className={LABEL_CLASS}>
                     Location
                   </label>
                   <select
                     id="memory-timeline-location"
                     value={effectiveSelectedLocation}
                     onChange={(e) => setSelectedLocation(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-[#faf9f6] focus:bg-white text-sm text-stone-800 focus:outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-600/20 cursor-pointer"
+                    className={SELECT_CLASS}
                   >
                     <option value="All">All Locations</option>
                     {availableLocations.map((locName) => (
@@ -438,73 +511,43 @@ const MemoryTimeline = () => {
                   </select>
                 </div>
 
-                {/* Sort Order */}
-                <div>
-                  <label htmlFor="memory-timeline-sort" className="block text-[11px] font-bold uppercase tracking-wider text-stone-500 mb-1">
+                <div className="sm:col-span-2 lg:col-span-2">
+                  <label htmlFor="memory-timeline-sort" className={LABEL_CLASS}>
                     Sort
                   </label>
                   <select
                     id="memory-timeline-sort"
                     value={sortOrder}
                     onChange={(e) => setSortOrder(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-[#faf9f6] focus:bg-white text-sm text-stone-800 focus:outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-600/20 cursor-pointer"
+                    className={SELECT_CLASS}
                   >
                     <option value="newest">Newest first</option>
                     <option value="oldest">Oldest first</option>
                   </select>
                 </div>
               </div>
+            </FilterBar>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100 text-xs text-stone-500">
-                <span>
-                  Showing <strong className="text-stone-800">{filteredMemories.length}</strong> of{' '}
-                  <strong className="text-stone-800">{memories.length}</strong>{' '}
-                  {memories.length === 1 ? 'memory' : 'memories'}
-                </span>
-
-                {hasActiveFilters && (
-                  <button
-                    type="button"
-                    onClick={handleClearFilters}
-                    className="font-semibold text-orange-700 hover:text-orange-800 transition-colors cursor-pointer rounded px-1.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
-                  >
-                    Clear filters
-                  </button>
-                )}
-              </div>
-            </section>
-
-            {/* Filtered Empty State */}
             {filteredMemories.length === 0 ? (
-              <div className="bg-white border border-stone-200 rounded-2xl p-8 sm:p-10 text-center shadow-2xs space-y-3">
-                <h2 className="text-lg font-bold font-serif text-stone-800">
-                  No memories match these filters
-                </h2>
-                <p className="text-sm text-stone-500 max-w-sm mx-auto">
-                  Try selecting a different year or location filter.
-                </p>
-                <button
-                  type="button"
-                  onClick={handleClearFilters}
-                  className="px-5 py-2 rounded-xl text-sm font-semibold text-white bg-orange-700 hover:bg-orange-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
-                >
-                  Clear Filters
-                </button>
-              </div>
+              <EmptyState
+                title="No memories match these filters"
+                description="Try another search term or clear your year and location filters."
+                primaryActionLabel="Clear Filters"
+                onPrimaryAction={handleClearFilters}
+              />
             ) : (
               <div className="space-y-12">
-                {/* Year -> Month -> Memory Cards */}
                 {yearGroups.map(({ year, totalInYear, months }) => (
                   <section key={year} aria-labelledby={`memory-year-${year}`} className="space-y-6">
-                    {/* Year Heading */}
                     <div className="flex items-center gap-3">
+                      <span className={`${BADGE_ACCENT_CLASS} !px-3 !py-1`}>Chapter</span>
                       <h2
                         id={`memory-year-${year}`}
-                        className="font-serif font-bold text-2xl sm:text-3xl text-stone-800 tracking-tight"
+                        className="font-serif font-bold text-2xl sm:text-3xl text-[#292521] tracking-tight"
                       >
                         {year}
                       </h2>
-                      <div className="h-px flex-1 bg-stone-200" />
+                      <div className="h-px flex-1 bg-[#E9E3D9]" />
                       <span className="text-xs font-semibold text-stone-500 uppercase tracking-wider">
                         {totalInYear} {totalInYear === 1 ? 'memory' : 'memories'}
                       </span>
@@ -513,19 +556,17 @@ const MemoryTimeline = () => {
                     <div className="space-y-8">
                       {months.map(({ monthIndex, monthLabel, memories: monthMemories }) => (
                         <div key={`${year}-${monthIndex}`} className="space-y-4">
-                          {/* Month Sub-header */}
                           <div className="flex items-center gap-2.5 pl-1">
-                            <span className="inline-block w-2 h-2 rounded-full bg-orange-600" aria-hidden="true" />
-                            <h3 className="text-sm sm:text-base font-bold uppercase tracking-wider text-orange-800">
+                            <span className="inline-block w-2.5 h-2.5 rounded-full bg-[#D93608]" aria-hidden="true" />
+                            <h3 className="text-sm sm:text-base font-bold uppercase tracking-[0.14em] text-[#C92D00]">
                               {monthLabel} {year}
                             </h3>
-                            <span className="text-xs text-stone-400 font-medium">
-                              ({monthMemories.length})
+                            <span className={BADGE_NEUTRAL_CLASS}>
+                              {monthMemories.length}
                             </span>
                           </div>
 
-                          {/* Vertical Timeline Track */}
-                          <div className="relative pl-6 sm:pl-8 border-l-2 border-orange-200 space-y-5 ml-3 sm:ml-4">
+                          <div className="relative pl-5 sm:pl-8 border-l-2 border-orange-200/90 space-y-5 ml-2.5 sm:ml-4">
                             {monthMemories.map(renderTimelineCard)}
                           </div>
                         </div>
@@ -534,9 +575,8 @@ const MemoryTimeline = () => {
                   </section>
                 ))}
 
-                {/* Undated Fallback Section */}
                 {undatedMemories.length > 0 && (
-                  <section aria-labelledby="memory-undated-heading" className="pt-8 border-t border-stone-200 space-y-5">
+                  <section aria-labelledby="memory-undated-heading" className="pt-8 border-t border-[#E9E3D9] space-y-5">
                     <div className="flex items-center gap-3">
                       <h2
                         id="memory-undated-heading"
@@ -544,13 +584,13 @@ const MemoryTimeline = () => {
                       >
                         Date Not Recorded
                       </h2>
-                      <div className="h-px flex-1 bg-stone-200" />
+                      <div className="h-px flex-1 bg-[#E9E3D9]" />
                       <span className="text-xs font-semibold text-stone-400 uppercase tracking-wider">
                         {undatedMemories.length} {undatedMemories.length === 1 ? 'memory' : 'memories'}
                       </span>
                     </div>
 
-                    <div className="relative pl-6 sm:pl-8 border-l-2 border-stone-300 space-y-5 ml-3 sm:ml-4">
+                    <div className="relative pl-5 sm:pl-8 border-l-2 border-[#E9E3D9] space-y-5 ml-2.5 sm:ml-4">
                       {undatedMemories.map(renderTimelineCard)}
                     </div>
                   </section>
@@ -578,6 +618,8 @@ const MemoryTimeline = () => {
           location={{
             id: editingMemory.locationId,
             name: editingMemory.locationName,
+            lat: editingMemory.lat,
+            lng: editingMemory.lng,
           }}
           initialMemory={editingMemory}
           existingPhotoUrls={photoUrls}

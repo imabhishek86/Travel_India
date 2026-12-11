@@ -22,12 +22,19 @@ export const validateRegisterPayload = (req, _res, next) => {
   const errors = [];
   const sanitized = {};
 
-  if (typeof body.name !== 'string' || body.name.trim().length < 2) {
-    errors.push('Name is required and must be at least 2 characters.');
-  } else if (body.name.trim().length > 100) {
-    errors.push('Name must not exceed 100 characters.');
+  const rawFullName =
+    typeof body.fullName === 'string'
+      ? body.fullName
+      : typeof body.name === 'string'
+        ? body.name
+        : '';
+
+  if (!rawFullName || rawFullName.trim().length < 2) {
+    errors.push('Full name is required and must be at least 2 characters.');
+  } else if (rawFullName.trim().length > 100) {
+    errors.push('Full name must not exceed 100 characters.');
   } else {
-    sanitized.name = sanitizeText(body.name, 100);
+    sanitized.fullName = sanitizeText(rawFullName, 100);
   }
 
   const normalizedEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
@@ -41,8 +48,16 @@ export const validateRegisterPayload = (req, _res, next) => {
     errors.push('Password is required and must be at least 8 characters.');
   } else if (body.password.length > 128) {
     errors.push('Password must not exceed 128 characters.');
+  } else if (!body.password.trim()) {
+    errors.push('Password cannot consist only of whitespace.');
   } else {
     sanitized.password = body.password;
+  }
+
+  if (body.confirmPassword !== undefined) {
+    if (typeof body.confirmPassword !== 'string' || body.confirmPassword !== body.password) {
+      errors.push('Passwords do not match.');
+    }
   }
 
   if (body.profileImage !== undefined && body.profileImage !== '') {

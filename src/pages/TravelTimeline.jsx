@@ -1,10 +1,36 @@
 import React, { useState, useMemo } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
+import PageHeader from '../components/ui/PageHeader';
+import StatCard from '../components/ui/StatCard';
+import FilterBar from '../components/ui/FilterBar';
+import EmptyState from '../components/ui/EmptyState';
+import { PrimaryButton, SecondaryButton } from '../components/ui/Buttons';
 import { DEFAULT_DEMO_LOCATIONS, parseVisitDate } from '../data/locations';
+import {
+  resolveLocationId,
+  resolveMemoryCoordinates,
+} from '../utils/memoryStorage';
+import { useMemoriesWithPhotos } from '../hooks/useMemoriesWithPhotos';
+import {
+  BADGE_ACCENT_CLASS,
+  BADGE_NEUTRAL_CLASS,
+  CARD_INTERACTIVE_CLASS,
+  CONTAINER_NARROW_CLASS,
+  INPUT_CLASS,
+  SELECT_CLASS,
+} from '../styles/designTokens';
+
+const getLocationMetaKey = (loc) =>
+  loc.id ||
+  `${Number(loc.lat || 0).toFixed(4)},${Number(loc.lng || 0).toFixed(4)}-${loc.name || ''}`;
 
 const TravelTimeline = () => {
   const navigate = useNavigate();
+  const { memories, photoUrls } = useMemoriesWithPhotos();
+
   const [sortOrder, setSortOrder] = useState('newest'); // 'newest' | 'oldest'
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedState, setSelectedState] = useState('All');
 
   // Load locations from the single existing source of truth (localStorage or DEFAULT_DEMO_LOCATIONS)
   const [locations] = useState(() => {
@@ -22,12 +48,91 @@ const TravelTimeline = () => {
     return DEFAULT_DEMO_LOCATIONS;
   });
 
-  // Separate valid dated locations and undated locations without mutating the original array
+  const locationMetaMap = useMemo(() => {
+    const meta = {};
+    const keyById = Object.create(null);
+    const keyByName = Object.create(null);
+
+    locations.forEach((loc) => {
+      const key = getLocationMetaKey(loc);
+      meta[key] = { memoryCount: 0, thumbnailUrl: null, latestMemoryTitle: '' };
+      const resolvedId = resolveLocationId(loc);
+      if (resolvedId) keyById[resolvedId] = key;
+      if (loc.id) keyById[loc.id] = key;
+      if (typeof loc.name === 'string' && loc.name.trim()) {
+        keyByName[loc.name.trim().toLowerCase()] = key;
+      }
+    });
+
+    memories.forEach((memory) => {
+      let targetKey = null;
+
+      if (memory.locationId && keyById[memory.locationId]) {
+        targetKey = keyById[memory.locationId];
+      } else {
+        const coords = resolveMemoryCoordinates(memory, locations);
+        if (coords) {
+          const matchedLoc = locations.find(
+            (loc) =>
+              Math.abs(Number(loc.lat) - coords.lat) < 0.0001 &&
+              Math.abs(Number(loc.lng) - coords.lng) < 0.0001
+          );
+          if (matchedLoc) {
+            targetKey = getLocationMetaKey(matchedLoc);
+          }
+        }
+      }
+
+      if (!targetKey && typeof memory.locationName === 'string' && memory.locationName.trim()) {
+        targetKey = keyByName[memory.locationName.trim().toLowerCase()] || null;
+      }
+
+      if (!targetKey || !meta[targetKey]) return;
+
+      meta[targetKey].memoryCount += 1;
+      if (!meta[targetKey].latestMemoryTitle && memory.title) {
+        meta[targetKey].latestMemoryTitle = memory.title;
+      }
+      if (!meta[targetKey].thumbnailUrl && Array.isArray(memory.photoIds)) {
+        const firstPhotoId = memory.photoIds.find((pid) => Boolean(photoUrls[pid]));
+        if (firstPhotoId) {
+          meta[targetKey].thumbnailUrl = photoUrls[firstPhotoId];
+        }
+      }
+    });
+
+    return meta;
+  }, [locations, memories, photoUrls]);
+
+  const availableStates = useMemo(() => {
+    const states = new Set(
+      locations.map((loc) => (loc.stateName || '').trim()).filter(Boolean)
+    );
+    return Array.from(states).sort((a, b) => a.localeCompare(b));
+  }, [locations]);
+
+  const effectiveState =
+    selectedState === 'All' || availableStates.includes(selectedState)
+      ? selectedState
+      : 'All';
+
+  const filteredLocations = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return locations.filter((loc) => {
+      const matchesName = !query || (loc.name || '').toLowerCase().includes(query);
+      const matchesStateQuery =
+        !query || (loc.stateName || '').toLowerCase().includes(query);
+      const matchesStateFilter =
+        effectiveState === 'All' || (loc.stateName || '').trim() === effectiveState;
+      return (matchesName || matchesStateQuery) && matchesStateFilter;
+    });
+  }, [locations, searchQuery, effectiveState]);
+
   const { datedLocations, undatedLocations } = useMemo(() => {
     const dated = [];
     const undated = [];
 
-    locations.forEach((loc) => {
+    filteredLocations.forEach((loc) => {
       const parsed = parseVisitDate(loc.lastVisited);
       if (parsed) {
         dated.push({ ...loc, _parsedDate: parsed });
@@ -37,9 +142,8 @@ const TravelTimeline = () => {
     });
 
     return { datedLocations: dated, undatedLocations: undated };
-  }, [locations]);
+  }, [filteredLocations]);
 
-  // Group valid dated locations by year and sort chronologically
   const groupedByYear = useMemo(() => {
     const yearMap = new Map();
 
@@ -51,7 +155,6 @@ const TravelTimeline = () => {
       yearMap.get(y).push(loc);
     });
 
-    // Sort locations inside each year based on visit date
     for (const [, locs] of yearMap.entries()) {
       locs.sort((a, b) => {
         if (sortOrder === 'newest') {
@@ -61,18 +164,16 @@ const TravelTimeline = () => {
       });
     }
 
-    // Sort years list
-    const sortedYears = Array.from(yearMap.keys()).sort((a, b) => {
-      return sortOrder === 'newest' ? b - a : a - b;
-    });
+    const sortedYears = Array.from(yearMap.keys()).sort((a, b) =>
+      sortOrder === 'newest' ? b - a : a - b
+    );
 
     return sortedYears.map((year) => ({
       year,
-      locations: yearMap.get(year)
+      locations: yearMap.get(year),
     }));
   }, [datedLocations, sortOrder]);
 
-  // Navigate back to the map with the selected location active
   const handleViewOnMap = (loc) => {
     try {
       localStorage.setItem('travelMapSelectedLocation', JSON.stringify(loc));
@@ -83,314 +184,356 @@ const TravelTimeline = () => {
     if (window.dataLayer) {
       window.dataLayer.push({
         event: 'view_on_map',
-        location_name: loc.name
+        location_name: loc.name,
       });
     }
 
     navigate('/', { state: { selectedLocation: loc } });
   };
 
-  // Navigate to existing location details page
   const handleViewDetails = (loc) => {
     if (window.dataLayer) {
       window.dataLayer.push({
         event: 'view_location',
-        location_name: loc.name
+        location_name: loc.name,
       });
     }
 
     navigate('/location/details', { state: loc });
   };
 
+  const hasActiveFilters =
+    searchQuery.trim() !== '' || effectiveState !== 'All' || sortOrder !== 'newest';
+
+  const handleClearFilters = () => {
+    setSearchQuery('');
+    setSelectedState('All');
+    setSortOrder('newest');
+  };
+
   const totalPlaces = locations.length;
-  const recordedPlaces = datedLocations.length;
+  const totalDatedPlaces = useMemo(
+    () => locations.filter((loc) => Boolean(parseVisitDate(loc.lastVisited))).length,
+    [locations]
+  );
 
-  return (
-    <main className="flex-grow max-w-4xl mx-auto px-4 sm:px-6 py-8 md:py-12 w-full">
-        {/* Navigation Breadcrumb */}
-        <div className="mb-6">
-          <Link
-            to="/"
-            className="inline-flex items-center text-sm font-medium text-stone-500 hover:text-orange-700 transition-colors group"
+  const renderLocationCard = (loc, isDated) => {
+    const key = getLocationMetaKey(loc);
+    const meta = locationMetaMap[key] || { memoryCount: 0, thumbnailUrl: null };
+
+    return (
+      <article
+        key={key}
+        className="relative group"
+        aria-label={`${loc.name}, ${isDated ? `visited ${loc.lastVisited}` : 'date not recorded'}`}
+      >
+        <span
+          className={`absolute -left-[31px] sm:-left-[39px] top-6 w-4 h-4 rounded-full border-4 border-[#F8F6F1] shadow-2xs group-hover:scale-125 transition-all ${
+            isDated
+              ? 'bg-[#D93608] group-hover:bg-[#B52800]'
+              : 'bg-stone-400 group-hover:bg-stone-600'
+          }`}
+          aria-hidden="true"
+        />
+
+        <div className={`${CARD_INTERACTIVE_CLASS} p-4 sm:p-5 flex flex-col sm:flex-row gap-4`}>
+          {/* Thumbnail */}
+          <div
+            onClick={() => handleViewDetails(loc)}
+            className="relative w-full sm:w-40 h-40 sm:h-auto sm:min-h-[132px] rounded-xl overflow-hidden bg-[#F3EFE6] border border-[#E9E3D9] shrink-0 cursor-pointer"
           >
-            <span className="mr-1.5 transform group-hover:-translate-x-1 transition-transform">←</span>
-            Back to Map
-          </Link>
-        </div>
+            {meta.thumbnailUrl ? (
+              <img
+                src={meta.thumbnailUrl}
+                alt={loc.name}
+                loading="lazy"
+                decoding="async"
+                className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
+              />
+            ) : (
+              <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#F8F6F1] to-[#EDE5D8] text-stone-400 px-3 text-center">
+                <svg
+                  className={`w-6 h-6 mb-1 ${isDated ? 'text-[#D93608]' : 'text-stone-400'}`}
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={1.7}
+                  aria-hidden="true"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z"
+                  />
+                </svg>
+                <span className="text-[11px] font-medium text-stone-500 truncate max-w-full">
+                  {loc.stateName || 'India'}
+                </span>
+              </div>
+            )}
 
-        {/* Page Header */}
-        <header className="mb-8 md:mb-12 border-b border-stone-200 pb-6 md:pb-8">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-            <div>
-              <span className="text-orange-700 text-xs font-bold uppercase tracking-widest block mb-1">
-                Travel Journal
+            {meta.memoryCount > 0 && (
+              <span className="absolute bottom-2 right-2 bg-[#292521]/85 backdrop-blur-xs text-[#F8F6F1] text-[10px] font-semibold px-2 py-0.5 rounded-full">
+                {meta.memoryCount} {meta.memoryCount === 1 ? 'memory' : 'memories'}
               </span>
-              <h1 className="text-3xl md:text-5xl font-bold font-serif text-stone-800 tracking-tight leading-tight">
-                My Travel Journey
-              </h1>
-              <p className="text-stone-600 mt-2 text-sm md:text-base max-w-2xl">
-                A visual chronological timeline of places I have visited.
-              </p>
+            )}
+          </div>
+
+          {/* Content */}
+          <div className="flex-1 min-w-0 flex flex-col justify-between gap-3">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {isDated ? (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#C92D00] bg-orange-50/90 border border-orange-200/80 px-2.5 py-0.5 rounded-full">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#D93608]" aria-hidden="true" />
+                    {loc.lastVisited}
+                  </span>
+                ) : (
+                  <span className={`${BADGE_NEUTRAL_CLASS} italic`}>
+                    Date not recorded
+                  </span>
+                )}
+
+                {loc.stateName && (
+                  <span className={`${BADGE_NEUTRAL_CLASS} shrink-0`}>
+                    {loc.stateName}
+                  </span>
+                )}
+              </div>
+
+              <div>
+                <h3 className="text-lg sm:text-xl font-bold font-serif text-[#292521] tracking-tight leading-snug">
+                  {loc.name}
+                </h3>
+              </div>
+
+              {loc.description ? (
+                <p className="text-xs sm:text-sm text-stone-600 leading-relaxed line-clamp-2">
+                  {loc.description}
+                </p>
+              ) : meta.latestMemoryTitle ? (
+                <p className="text-xs sm:text-sm text-stone-600 leading-relaxed line-clamp-2">
+                  Journal entry: <span className="font-medium text-[#292521]">{meta.latestMemoryTitle}</span>
+                </p>
+              ) : null}
             </div>
 
-            {/* Sort Control */}
-            {locations.length > 0 && (
-              <div className="flex items-center gap-2 self-start md:self-auto bg-white border border-stone-200 rounded-lg px-3 py-1.5 shadow-2xs">
-                <label
-                  htmlFor="timeline-sort"
-                  className="text-xs font-semibold text-stone-500 uppercase tracking-wider cursor-pointer"
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[#F3EFE6]">
+              <SecondaryButton
+                onClick={() => handleViewOnMap(loc)}
+                className="!px-3.5 !py-1.5 !text-xs"
+                aria-label={`View ${loc.name} on map`}
+              >
+                View on Map
+              </SecondaryButton>
+
+              <PrimaryButton
+                onClick={() => handleViewDetails(loc)}
+                className="!px-3.5 !py-1.5 !text-xs"
+                aria-label={`View details for ${loc.name}`}
+              >
+                <span>View Details</span>
+                <span aria-hidden="true">→</span>
+              </PrimaryButton>
+            </div>
+          </div>
+        </div>
+      </article>
+    );
+  };
+
+  return (
+    <main className={CONTAINER_NARROW_CLASS}>
+      <PageHeader
+        eyebrow="Chronological Atlas"
+        title="Travel Timeline"
+        description="Trace every destination you have explored across India, organized year by year."
+        rightLinks={[
+          { to: '/my-travels', label: 'My Travels' },
+          { to: '/memory-timeline', label: 'Memory Timeline' },
+          { to: '/memories', label: 'Memories Gallery' },
+        ]}
+      />
+
+      {locations.length === 0 ? (
+        <EmptyState
+          icon={
+            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          }
+          title="No travel timeline entries yet"
+          description="Start exploring India on the interactive map and your visited destinations will appear chronologically here."
+          primaryActionLabel="Explore India Map"
+          onPrimaryAction={() => navigate('/')}
+        />
+      ) : (
+        <div className="space-y-8">
+          {/* Travel Statistics Summary */}
+          <section
+            aria-label="Travel Timeline Statistics"
+            className="grid grid-cols-1 sm:grid-cols-3 gap-4"
+          >
+            <StatCard
+              label="Places Visited"
+              value={totalPlaces}
+              sublabel="Saved destinations"
+            />
+            <StatCard
+              label="States Covered"
+              value={availableStates.length}
+              sublabel="Recorded states"
+              accent
+            />
+            <StatCard
+              label="Dated Trips"
+              value={totalDatedPlaces}
+              sublabel="With visit dates"
+            />
+          </section>
+
+          {/* Search, Filter & Sort Toolbar */}
+          <FilterBar
+            ariaLabel="Filter and sort travel locations"
+            showingCount={filteredLocations.length}
+            totalCount={locations.length}
+            itemLabel="place"
+            itemPluralLabel="places"
+            hasActiveFilters={hasActiveFilters}
+            onClearFilters={handleClearFilters}
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+              <div className="sm:col-span-5 relative">
+                <label htmlFor="timeline-search" className="sr-only">
+                  Search by destination or state
+                </label>
+                <svg
+                  className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  aria-hidden="true"
                 >
-                  Sort:
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                <input
+                  id="timeline-search"
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search place or state..."
+                  className={`${INPUT_CLASS} !h-10 pl-9 pr-8`}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-[#292521] text-xs p-1 rounded cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+
+              <div className="sm:col-span-4">
+                <label htmlFor="timeline-state-filter" className="sr-only">
+                  Filter by state
+                </label>
+                <select
+                  id="timeline-state-filter"
+                  value={effectiveState}
+                  onChange={(e) => setSelectedState(e.target.value)}
+                  className={SELECT_CLASS}
+                >
+                  <option value="All">All States ({locations.length})</option>
+                  {availableStates.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="sm:col-span-3">
+                <label htmlFor="timeline-sort" className="sr-only">
+                  Sort timeline locations
                 </label>
                 <select
                   id="timeline-sort"
                   value={sortOrder}
                   onChange={(e) => setSortOrder(e.target.value)}
-                  className="bg-transparent text-xs font-semibold text-stone-800 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 cursor-pointer pr-1"
-                  aria-label="Sort timeline locations"
+                  className={SELECT_CLASS}
                 >
                   <option value="newest">Newest first</option>
                   <option value="oldest">Oldest first</option>
                 </select>
               </div>
-            )}
-          </div>
+            </div>
+          </FilterBar>
 
-          {/* Quick Metrics */}
-          {locations.length > 0 && (
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 mt-5 text-xs text-stone-500 font-medium">
-              <span>
-                Total Places: <strong className="text-stone-800">{totalPlaces}</strong>
-              </span>
-              <span className="text-stone-300">•</span>
-              <span>
-                Dated Entries: <strong className="text-stone-800">{recordedPlaces}</strong>
-              </span>
+          {filteredLocations.length === 0 ? (
+            <EmptyState
+              title="No matching destinations"
+              description="Try another search query or clear your state filter."
+              primaryActionLabel="Clear Filters"
+              onPrimaryAction={handleClearFilters}
+            />
+          ) : (
+            <div className="space-y-12">
+              {/* Chronological Year Groups */}
+              {groupedByYear.map(({ year, locations: yearLocs }) => (
+                <section key={year} aria-labelledby={`year-heading-${year}`}>
+                  <div className="flex items-center gap-3 mb-6">
+                    <span className={`${BADGE_ACCENT_CLASS} !text-xs !px-3 !py-1`}>
+                      Year
+                    </span>
+                    <h2
+                      id={`year-heading-${year}`}
+                      className="font-serif font-bold text-2xl md:text-3xl text-[#292521] tracking-tight"
+                    >
+                      {year}
+                    </h2>
+                    <div className="h-px flex-1 bg-[#E9E3D9]" />
+                    <span className="text-xs font-semibold text-stone-500 uppercase tracking-wider">
+                      {yearLocs.length} {yearLocs.length === 1 ? 'place' : 'places'}
+                    </span>
+                  </div>
+
+                  <div className="relative pl-6 sm:pl-8 border-l-2 border-orange-200/90 space-y-5 ml-3 sm:ml-4">
+                    {yearLocs.map((loc) => renderLocationCard(loc, true))}
+                  </div>
+                </section>
+              ))}
+
+              {/* Locations without Recorded Dates */}
               {undatedLocations.length > 0 && (
-                <>
-                  <span className="text-stone-300">•</span>
-                  <span>
-                    Undated: <strong className="text-stone-800">{undatedLocations.length}</strong>
-                  </span>
-                </>
+                <section className="pt-8 border-t border-[#E9E3D9]" aria-labelledby="undated-heading">
+                  <div className="flex items-center gap-3 mb-6">
+                    <h2
+                      id="undated-heading"
+                      className="font-serif font-bold text-xl md:text-2xl text-stone-700 tracking-tight"
+                    >
+                      Date Not Recorded
+                    </h2>
+                    <div className="h-px flex-1 bg-[#E9E3D9]" />
+                    <span className="text-xs font-semibold text-stone-500 uppercase tracking-wider">
+                      {undatedLocations.length}{' '}
+                      {undatedLocations.length === 1 ? 'place' : 'places'}
+                    </span>
+                  </div>
+
+                  <div className="relative pl-6 sm:pl-8 border-l-2 border-[#E9E3D9] space-y-5 ml-3 sm:ml-4">
+                    {undatedLocations.map((loc) => renderLocationCard(loc, false))}
+                  </div>
+                </section>
               )}
             </div>
           )}
-        </header>
-
-        {/* Empty State */}
-        {locations.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 text-center bg-white rounded-2xl border border-stone-200 shadow-sm p-6">
-            <div className="w-14 h-14 rounded-full bg-orange-50 border border-orange-100 flex items-center justify-center text-2xl mb-4 text-orange-700">
-              📍
-            </div>
-            <h2 className="text-xl font-bold font-serif text-stone-800 mb-2">
-              No travel locations yet.
-            </h2>
-            <p className="text-stone-600 text-sm max-w-sm mb-6">
-              Start exploring India and your visited places will appear here.
-            </p>
-            <button
-              type="button"
-              onClick={() => navigate('/')}
-              className="bg-orange-700 hover:bg-orange-800 text-white px-5 py-2.5 rounded-lg text-sm font-semibold transition-all shadow-sm hover:shadow cursor-pointer"
-            >
-              Explore Map
-            </button>
-          </div>
-        ) : (
-          <div className="space-y-12">
-            {/* Chronological Year Groups */}
-            {groupedByYear.map(({ year, locations: yearLocs }) => (
-              <section key={year} aria-labelledby={`year-heading-${year}`}>
-                {/* Year Header */}
-                <div className="flex items-center gap-3 mb-6">
-                  <span
-                    id={`year-heading-${year}`}
-                    className="font-serif font-bold text-2xl md:text-3xl text-stone-800 tracking-tight"
-                  >
-                    {year}
-                  </span>
-                  <div className="h-px flex-1 bg-stone-200" />
-                  <span className="text-xs font-semibold text-stone-400 uppercase tracking-wider">
-                    {yearLocs.length} {yearLocs.length === 1 ? 'place' : 'places'}
-                  </span>
-                </div>
-
-                {/* Vertical Timeline Track */}
-                <div className="relative pl-6 sm:pl-8 border-l-2 border-orange-200 space-y-6 ml-3 sm:ml-4">
-                  {yearLocs.map((loc) => {
-                    const key = loc.id || `${loc.lat}-${loc.lng}-${loc.name}`;
-                    return (
-                      <article
-                        key={key}
-                        className="relative group"
-                        aria-label={`${loc.name}, visited ${loc.lastVisited || 'Date not recorded'}`}
-                      >
-                        {/* Timeline Node Bullet */}
-                        <span
-                          className="absolute -left-[31px] sm:-left-[39px] top-4 w-4 h-4 rounded-full bg-orange-600 border-4 border-[#faf9f6] shadow-2xs group-hover:scale-125 group-hover:bg-orange-700 transition-all"
-                          aria-hidden="true"
-                        />
-
-                        {/* Location Card */}
-                        <div className="bg-white border border-stone-200 rounded-xl p-4 sm:p-5 shadow-2xs hover:shadow-md hover:border-orange-200 transition-all flex flex-col gap-3">
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div>
-                              <h3 className="text-lg font-bold font-serif text-stone-800 tracking-tight leading-snug">
-                                {loc.name}
-                              </h3>
-                              {loc.stateName && (
-                                <p className="text-xs font-medium text-stone-500 mt-0.5">
-                                  {loc.stateName}
-                                </p>
-                              )}
-                            </div>
-
-                            {loc.stateName && (
-                              <span className="bg-stone-100 text-stone-700 text-[11px] font-semibold px-2 py-0.5 rounded-md border border-stone-200/60 shrink-0">
-                                {loc.stateName}
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="text-xs text-stone-600 font-medium flex items-center gap-1.5">
-                            <span className="text-stone-400">📅</span>
-                            <span>Visited: <strong className="text-stone-800">{loc.lastVisited}</strong></span>
-                          </div>
-
-                          {/* Short Description if available */}
-                          {loc.description && (
-                            <p className="text-xs sm:text-sm text-stone-600 leading-relaxed border-t border-stone-100 pt-2">
-                              {loc.description}
-                            </p>
-                          )}
-
-                          {/* Action Buttons */}
-                          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-stone-100">
-                            <button
-                              type="button"
-                              onClick={() => handleViewOnMap(loc)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-stone-700 bg-stone-100 hover:bg-stone-200 hover:text-stone-900 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
-                              aria-label={`View ${loc.name} on map`}
-                            >
-                              <span aria-hidden="true">📍</span>
-                              <span>View on Map</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleViewDetails(loc)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-orange-700 hover:bg-orange-800 rounded-lg transition-colors shadow-2xs hover:shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
-                              aria-label={`View details for ${loc.name}`}
-                            >
-                              <span>View Details</span>
-                              <span aria-hidden="true">→</span>
-                            </button>
-                          </div>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              </section>
-            ))}
-
-            {/* Separate Section for Locations without Recorded Dates */}
-            {undatedLocations.length > 0 && (
-              <section className="mt-12 pt-8 border-t border-stone-200" aria-labelledby="undated-heading">
-                <div className="flex items-center gap-3 mb-6">
-                  <span
-                    id="undated-heading"
-                    className="font-serif font-bold text-xl md:text-2xl text-stone-700 tracking-tight"
-                  >
-                    Date not recorded
-                  </span>
-                  <div className="h-px flex-1 bg-stone-200" />
-                  <span className="text-xs font-semibold text-stone-400 uppercase tracking-wider">
-                    {undatedLocations.length} {undatedLocations.length === 1 ? 'place' : 'places'}
-                  </span>
-                </div>
-
-                <div className="relative pl-6 sm:pl-8 border-l-2 border-stone-300 space-y-6 ml-3 sm:ml-4">
-                  {undatedLocations.map((loc) => {
-                    const key = loc.id || `${loc.lat}-${loc.lng}-${loc.name}`;
-                    return (
-                      <article
-                        key={key}
-                        className="relative group"
-                        aria-label={`${loc.name}, date not recorded`}
-                      >
-                        {/* Timeline Node Bullet */}
-                        <span
-                          className="absolute -left-[31px] sm:-left-[39px] top-4 w-4 h-4 rounded-full bg-stone-400 border-4 border-[#faf9f6] shadow-2xs group-hover:scale-125 group-hover:bg-stone-600 transition-all"
-                          aria-hidden="true"
-                        />
-
-                        {/* Location Card */}
-                        <div className="bg-white border border-stone-200 rounded-xl p-4 sm:p-5 shadow-2xs hover:shadow-md hover:border-stone-300 transition-all flex flex-col gap-3">
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div>
-                              <h3 className="text-lg font-bold font-serif text-stone-800 tracking-tight leading-snug">
-                                {loc.name}
-                              </h3>
-                              {loc.stateName && (
-                                <p className="text-xs font-medium text-stone-500 mt-0.5">
-                                  {loc.stateName}
-                                </p>
-                              )}
-                            </div>
-
-                            {loc.stateName && (
-                              <span className="bg-stone-100 text-stone-600 text-[11px] font-semibold px-2 py-0.5 rounded-md border border-stone-200/60 shrink-0">
-                                {loc.stateName}
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="text-xs text-stone-400 italic">
-                            Date not recorded
-                          </div>
-
-                          {/* Short Description if available */}
-                          {loc.description && (
-                            <p className="text-xs sm:text-sm text-stone-600 leading-relaxed border-t border-stone-100 pt-2">
-                              {loc.description}
-                            </p>
-                          )}
-
-                          {/* Action Buttons */}
-                          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-stone-100">
-                            <button
-                              type="button"
-                              onClick={() => handleViewOnMap(loc)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-stone-700 bg-stone-100 hover:bg-stone-200 hover:text-stone-900 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
-                              aria-label={`View ${loc.name} on map`}
-                            >
-                              <span aria-hidden="true">📍</span>
-                              <span>View on Map</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleViewDetails(loc)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-orange-700 hover:bg-orange-800 rounded-lg transition-colors shadow-2xs hover:shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2"
-                              aria-label={`View details for ${loc.name}`}
-                            >
-                              <span>View Details</span>
-                              <span aria-hidden="true">→</span>
-                            </button>
-                          </div>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-          </div>
-        )}
-      </main>
+        </div>
+      )}
+    </main>
   );
 };
 

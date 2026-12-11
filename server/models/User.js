@@ -12,12 +12,13 @@ const sanitizeUserDocument = (_doc, ret) => {
 
 const userSchema = new mongoose.Schema(
   {
-    name: {
+    fullName: {
       type: String,
-      required: [true, 'Name is required'],
+      alias: 'name',
+      required: [true, 'Full name is required'],
       trim: true,
-      minlength: [2, 'Name must be at least 2 characters long'],
-      maxlength: [100, 'Name must not exceed 100 characters'],
+      minlength: [2, 'Full name must be at least 2 characters long'],
+      maxlength: [100, 'Full name must not exceed 100 characters'],
     },
     email: {
       type: String,
@@ -72,9 +73,11 @@ userSchema.methods.comparePassword = async function comparePassword(candidatePas
 };
 
 userSchema.methods.toSafeObject = function toSafeObject() {
+  const resolvedName = this.fullName || this.name || '';
   return {
     id: String(this._id),
-    name: this.name,
+    fullName: resolvedName,
+    name: resolvedName,
     email: this.email,
     profileImage: this.profileImage || '',
     createdAt: this.createdAt,

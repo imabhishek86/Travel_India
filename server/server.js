@@ -5,10 +5,13 @@ import cookieParser from 'cookie-parser';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { connectDatabase, getDatabaseStatus } from './config/db.js';
+import { validateEnvironment } from './config/env.js';
 import { getAIServiceStatus } from './services/aiService.js';
+import { getCloudinaryStatus } from './config/cloudinary.js';
 import authRoutes from './routes/authRoutes.js';
 import assistantRoutes from './routes/assistantRoutes.js';
 import memoryRoutes from './routes/memoryRoutes.js';
+import uploadRoutes from './routes/uploadRoutes.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 import { AppError } from './utils/appError.js';
 
@@ -49,12 +52,14 @@ export const createApp = () => {
       timestamp: new Date().toISOString(),
       database: getDatabaseStatus(),
       ai: getAIServiceStatus(),
+      storage: getCloudinaryStatus(),
     });
   });
 
   app.use('/api/auth', authRoutes);
   app.use('/api/assistant', assistantRoutes);
   app.use('/api/memories', memoryRoutes);
+  app.use('/api/uploads', uploadRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
@@ -72,7 +77,7 @@ const isExecutedDirectly = () => {
 };
 
 if (isExecutedDirectly()) {
-  const port = Number(process.env.PORT) || 5000;
+  const { port } = validateEnvironment();
   connectDatabase().finally(() => {
     app.listen(port, () => {
       console.log(`[Server] TravelMap India API running on port ${port}`);

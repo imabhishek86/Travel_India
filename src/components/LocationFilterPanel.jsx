@@ -302,6 +302,8 @@ const LocationFilterPanel = ({
                     <img
                       src={meta.thumbnailUrl}
                       alt={loc.name}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                     />
                   ) : (
@@ -391,7 +393,7 @@ const LocationFilterPanel = ({
 
       {/* Mobile Floating Drawer Trigger */}
       {!isMobileOpen && (
-        <div className="md:hidden fixed bottom-5 left-3 z-[1050]">
+        <div className="md:hidden absolute bottom-5 left-3 z-[1050]">
           <button
             type="button"
             onClick={() => setIsMobileOpen(true)}

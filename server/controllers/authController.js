@@ -66,6 +66,7 @@ const issueAuthSession = (res, user) => {
     {
       sub: safeUser.id,
       email: safeUser.email,
+      fullName: safeUser.fullName,
       name: safeUser.name,
     },
     secret,
@@ -84,7 +85,7 @@ const issueAuthSession = (res, user) => {
 export const register = async (req, res, next) => {
   try {
     ensureDatabaseReady();
-    const { name, email, password, profileImage } = req.validatedRegister;
+    const { fullName, email, password, profileImage } = req.validatedRegister;
 
     const existingUser = await User.findOne({ email }).lean();
     if (existingUser) {
@@ -92,7 +93,7 @@ export const register = async (req, res, next) => {
     }
 
     const createdUser = await User.create({
-      name,
+      fullName,
       email,
       password,
       ...(profileImage ? { profileImage } : {}),

@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { DEFAULT_DEMO_LOCATIONS, parseVisitDate } from '../data/locations';
+import { CARD_CLASS } from '../styles/designTokens';
 
 const readLocationsReadOnly = () => {
   try {
@@ -59,16 +60,16 @@ const AdvancedTravelStats = () => {
   }, []);
 
   return (
-    <div className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 shadow-2xs space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-4">
+    <div className={`${CARD_CLASS} p-5 sm:p-6 space-y-6`}>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3EFE6] pb-4">
         <div>
           <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
             Unlocked
           </span>
-          <h3 className="text-lg sm:text-xl font-bold font-serif text-stone-800 tracking-tight mt-2">
+          <h3 className="text-lg sm:text-xl font-bold font-serif text-[#292521] tracking-tight mt-2">
             Advanced Travel Statistics
           </h3>
-          <p className="text-xs sm:text-sm text-stone-500 mt-0.5">
+          <p className="text-xs sm:text-sm text-[#6B6158] mt-0.5">
             Live breakdown calculated from your saved India travel locations.
           </p>
         </div>
@@ -76,38 +77,38 @@ const AdvancedTravelStats = () => {
 
       {/* Summary Metrics */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-[#faf9f6] border border-stone-200 rounded-xl p-3.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+        <div className="bg-[#F8F6F1] border border-[#E9E3D9] rounded-xl p-3.5">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8E8378]">
             Total Places
           </p>
-          <p className="text-2xl font-bold font-serif text-stone-800 mt-1">
+          <p className="text-2xl font-bold font-serif text-[#292521] mt-1">
             {stats.totalLocations}
           </p>
         </div>
 
-        <div className="bg-[#faf9f6] border border-stone-200 rounded-xl p-3.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+        <div className="bg-[#F8F6F1] border border-[#E9E3D9] rounded-xl p-3.5">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8E8378]">
             States Recorded
           </p>
-          <p className="text-2xl font-bold font-serif text-orange-700 mt-1">
+          <p className="text-2xl font-bold font-serif text-[#D93608] mt-1">
             {stats.uniqueStatesCount}
           </p>
         </div>
 
-        <div className="bg-[#faf9f6] border border-stone-200 rounded-xl p-3.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+        <div className="bg-[#F8F6F1] border border-[#E9E3D9] rounded-xl p-3.5">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8E8378]">
             Dated Trips
           </p>
-          <p className="text-2xl font-bold font-serif text-stone-800 mt-1">
+          <p className="text-2xl font-bold font-serif text-[#292521] mt-1">
             {stats.datedCount}
           </p>
         </div>
 
-        <div className="bg-[#faf9f6] border border-stone-200 rounded-xl p-3.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+        <div className="bg-[#F8F6F1] border border-[#E9E3D9] rounded-xl p-3.5">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8E8378]">
             Undated
           </p>
-          <p className="text-2xl font-bold font-serif text-stone-600 mt-1">
+          <p className="text-2xl font-bold font-serif text-[#6B6158] mt-1">
             {stats.undatedCount}
           </p>
         </div>
@@ -117,28 +118,28 @@ const AdvancedTravelStats = () => {
       {(stats.mostRecentVisit || stats.earliestVisit) && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {stats.mostRecentVisit && (
-            <div className="bg-[#faf9f6] border border-stone-200 rounded-xl p-3.5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-stone-400">
+            <div className="bg-[#F8F6F1] border border-[#E9E3D9] rounded-xl p-3.5">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#8E8378]">
                 Most Recent Recorded Visit
               </p>
-              <p className="text-sm font-semibold text-stone-800 mt-1">
+              <p className="text-sm font-semibold text-[#292521] mt-1">
                 {stats.mostRecentVisit.name}
               </p>
-              <p className="text-xs text-stone-500 mt-0.5">
+              <p className="text-xs text-[#6B6158] mt-0.5">
                 {stats.mostRecentVisit.displayDate}
               </p>
             </div>
           )}
 
           {stats.earliestVisit && (
-            <div className="bg-[#faf9f6] border border-stone-200 rounded-xl p-3.5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-stone-400">
+            <div className="bg-[#F8F6F1] border border-[#E9E3D9] rounded-xl p-3.5">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#8E8378]">
                 Earliest Recorded Visit
               </p>
-              <p className="text-sm font-semibold text-stone-800 mt-1">
+              <p className="text-sm font-semibold text-[#292521] mt-1">
                 {stats.earliestVisit.name}
               </p>
-              <p className="text-xs text-stone-500 mt-0.5">
+              <p className="text-xs text-[#6B6158] mt-0.5">
                 {stats.earliestVisit.displayDate}
               </p>
             </div>
@@ -148,11 +149,11 @@ const AdvancedTravelStats = () => {
 
       {/* State-by-state distribution */}
       <div>
-        <h4 className="text-xs font-bold uppercase tracking-wider text-stone-500 mb-3">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-[#8E8378] mb-3">
           Places by State / Territory
         </h4>
         {stats.stateBreakdown.length === 0 ? (
-          <p className="text-xs text-stone-500">
+          <p className="text-xs text-[#6B6158]">
             No state names recorded on your saved locations yet.
           </p>
         ) : (
@@ -162,14 +163,14 @@ const AdvancedTravelStats = () => {
               return (
                 <div key={stateName} className="space-y-1">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-stone-700">{stateName}</span>
-                    <span className="text-stone-500 font-medium">
+                    <span className="font-medium text-[#292521]">{stateName}</span>
+                    <span className="text-[#6B6158] font-medium">
                       {count} {count === 1 ? 'place' : 'places'}
                     </span>
                   </div>
-                  <div className="w-full h-2 bg-stone-100 rounded-full overflow-hidden">
+                  <div className="w-full h-2 bg-[#EFECE5] rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-orange-600 rounded-full transition-all"
+                      className="h-full bg-gradient-to-r from-[#E64A19] to-[#C92D00] rounded-full transition-all"
                       style={{ width: `${widthPercent}%` }}
                     />
                   </div>

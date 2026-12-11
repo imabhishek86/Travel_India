@@ -6,6 +6,7 @@ import MainLayout from './components/layout/MainLayout';
 import Home from './pages/Home';
 import LocationDetails from './pages/LocationDetails';
 import TravelTimeline from './pages/TravelTimeline';
+import MyTravels from './pages/MyTravels';
 import Premium from './pages/Premium';
 import PaymentHistory from './pages/PaymentHistory';
 import Memories from './pages/Memories';
@@ -27,6 +28,7 @@ function App() {
           <Route element={<MainLayout />}>
             <Route path="/" element={<Home />} />
             <Route path="/timeline" element={<TravelTimeline />} />
+            <Route path="/my-travels" element={<MyTravels />} />
             {/* TEMPORARY: This route uses generic navigation state for now. 
                 When MongoDB is added, this should be updated to /location/:locationId */}
             <Route path="/location/details" element={<LocationDetails />} />
