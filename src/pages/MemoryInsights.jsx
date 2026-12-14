@@ -63,12 +63,19 @@ const getSortableTime = (memory) => {
 
 const MemoryInsights = () => {
   const navigate = useNavigate();
-  const { memories, photoUrls, refreshMemories, deleteMemoryWithImages } =
-    useMemoriesWithPhotos();
-
+  const {
+    memories,
+    photoUrls,
+    isLoadingMemories,
+    memoriesError,
+    clearMemoriesError,
+    refreshMemories,
+    deleteMemoryWithImages,
+  } = useMemoriesWithPhotos();
   const [selectedMemory, setSelectedMemory] = useState(null);
   const [editingMemory, setEditingMemory] = useState(null);
   const [statusMessage, setStatusMessage] = useState('');
+  const [statusVariant, setStatusVariant] = useState('success');
 
   const analytics = useMemo(() => {
     const totalMemories = memories.length;
@@ -220,12 +227,14 @@ const MemoryInsights = () => {
     refreshMemories();
     setEditingMemory(null);
     setSelectedMemory(savedMemory || null);
+    setStatusVariant('success');
     setStatusMessage('Memory updated successfully!');
   };
 
   const handleDeleteMemory = async (memory) => {
     await deleteMemoryWithImages(memory);
     setSelectedMemory(null);
+    setStatusVariant('success');
     setStatusMessage('Memory deleted.');
   };
 
@@ -245,11 +254,25 @@ const MemoryInsights = () => {
 
         <StatusBanner
           message={statusMessage}
+          variant={statusVariant}
           onDismiss={() => setStatusMessage('')}
           className="mb-6"
         />
 
-        {analytics.totalMemories === 0 ? (
+        <StatusBanner
+          message={memoriesError}
+          variant="error"
+          actionLabel="Retry Sync"
+          onAction={refreshMemories}
+          onDismiss={clearMemoriesError}
+          className="mb-6"
+        />
+
+        {isLoadingMemories && analytics.totalMemories === 0 ? (
+          <div className={`${CARD_CLASS} p-10 text-center text-sm text-stone-500`}>
+            Syncing your memory insights...
+          </div>
+        ) : analytics.totalMemories === 0 ? (
           <EmptyState
             ariaLabel="Empty Insights State"
             icon={

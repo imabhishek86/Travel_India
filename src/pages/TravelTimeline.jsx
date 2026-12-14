@@ -4,6 +4,7 @@ import PageHeader from '../components/ui/PageHeader';
 import StatCard from '../components/ui/StatCard';
 import FilterBar from '../components/ui/FilterBar';
 import EmptyState from '../components/ui/EmptyState';
+import StatusBanner from '../components/ui/StatusBanner';
 import { PrimaryButton, SecondaryButton } from '../components/ui/Buttons';
 import { DEFAULT_DEMO_LOCATIONS, parseVisitDate } from '../data/locations';
 import {
@@ -26,7 +27,14 @@ const getLocationMetaKey = (loc) =>
 
 const TravelTimeline = () => {
   const navigate = useNavigate();
-  const { memories, photoUrls } = useMemoriesWithPhotos();
+  const {
+    memories,
+    photoUrls,
+    isLoadingMemories,
+    memoriesError,
+    clearMemoriesError,
+    refreshMemories,
+  } = useMemoriesWithPhotos();
 
   const [sortOrder, setSortOrder] = useState('newest'); // 'newest' | 'oldest'
   const [searchQuery, setSearchQuery] = useState('');
@@ -355,6 +363,19 @@ const TravelTimeline = () => {
           { to: '/memories', label: 'Memories Gallery' },
         ]}
       />
+
+      <StatusBanner
+        message={memoriesError}
+        variant="error"
+        actionLabel="Retry Sync"
+        onAction={refreshMemories}
+        onDismiss={clearMemoriesError}
+        className="mb-6"
+      />
+
+      {isLoadingMemories && (
+        <div className="mb-4 text-xs text-stone-500">Syncing cloud memory highlights...</div>
+      )}
 
       {locations.length === 0 ? (
         <EmptyState

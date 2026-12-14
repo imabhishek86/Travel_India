@@ -59,9 +59,41 @@ const memorySchema = new mongoose.Schema(
       type: [String],
       default: [],
     },
+    tags: {
+      type: [String],
+      default: [],
+    },
+    legacyLocalId: {
+      type: String,
+      trim: true,
+      maxlength: 120,
+      default: '',
+    },
+    clientRequestId: {
+      type: String,
+      trim: true,
+      maxlength: 120,
+      default: '',
+    },
   },
   {
     timestamps: true,
+  }
+);
+
+memorySchema.index({ userId: 1, visitDate: -1, updatedAt: -1 });
+memorySchema.index(
+  { userId: 1, legacyLocalId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { legacyLocalId: { $type: 'string', $gt: '' } },
+  }
+);
+memorySchema.index(
+  { userId: 1, clientRequestId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { clientRequestId: { $type: 'string', $gt: '' } },
   }
 );
 

@@ -2,12 +2,15 @@ import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import { isDatabaseConnected } from '../config/db.js';
+import { parseCookieSameSite } from '../config/env.js';
 import { AppError } from '../utils/appError.js';
+import { revokeToken } from '../services/tokenRevocationService.js';
 import {
   AUTH_COOKIE_NAME,
   CSRF_COOKIE_NAME,
   getJwtConfig,
   tokensMatchTimingSafe,
+  verifyJwtAndRevocation,
 } from '../middleware/authMiddleware.js';
 
 const DEFAULT_COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -46,12 +49,14 @@ const parseDurationToMs = (expiresIn) => {
   return amount * (multipliers[unit] || 1000);
 };
 
-const getCookieOptions = ({ httpOnly, maxAge }) => {
+export const getCookieOptions = ({ httpOnly, maxAge }) => {
   const isProd = process.env.NODE_ENV === 'production';
-  const sameSite = isProd && process.env.COOKIE_SAME_SITE ? process.env.COOKIE_SAME_SITE : 'lax';
+  const sameSite = parseCookieSameSite(process.env.COOKIE_SAME_SITE);
+  const secure = isProd || sameSite === 'none';
+
   return {
     httpOnly,
-    secure: isProd,
+    secure,
     sameSite,
     path: '/',
     ...(maxAge !== undefined ? { maxAge } : {}),
@@ -61,6 +66,7 @@ const getCookieOptions = ({ httpOnly, maxAge }) => {
 const issueAuthSession = (res, user) => {
   const { secret, expiresIn } = getJwtConfig();
   const safeUser = user.toSafeObject();
+  const jti = crypto.randomUUID();
 
   const token = jwt.sign(
     {
@@ -68,6 +74,7 @@ const issueAuthSession = (res, user) => {
       email: safeUser.email,
       fullName: safeUser.fullName,
       name: safeUser.name,
+      jti,
     },
     secret,
     { expiresIn, algorithm: 'HS256' }
@@ -79,7 +86,8 @@ const issueAuthSession = (res, user) => {
   res.cookie(AUTH_COOKIE_NAME, token, getCookieOptions({ httpOnly: true, maxAge }));
   res.cookie(CSRF_COOKIE_NAME, csrfToken, getCookieOptions({ httpOnly: false, maxAge }));
 
-  return { user: safeUser, token, csrfToken };
+  // Keep raw JWT in HttpOnly cookie only (never expose token in JSON responses)
+  return { user: safeUser, csrfToken };
 };
 
 export const register = async (req, res, next) => {
@@ -89,7 +97,11 @@ export const register = async (req, res, next) => {
 
     const existingUser = await User.findOne({ email }).lean();
     if (existingUser) {
-      throw new AppError('An account with this email already exists.', 409, 'EMAIL_ALREADY_EXISTS');
+      throw new AppError(
+        'Unable to complete registration with this email address. Please sign in or use a different email.',
+        409,
+        'EMAIL_ALREADY_EXISTS'
+      );
     }
 
     const createdUser = await User.create({
@@ -107,7 +119,13 @@ export const register = async (req, res, next) => {
     });
   } catch (error) {
     if (error && error.code === 11000) {
-      next(new AppError('An account with this email already exists.', 409, 'EMAIL_ALREADY_EXISTS'));
+      next(
+        new AppError(
+          'Unable to complete registration with this email address. Please sign in or use a different email.',
+          409,
+          'EMAIL_ALREADY_EXISTS'
+        )
+      );
       return;
     }
     next(error);
@@ -171,22 +189,64 @@ export const getMe = async (req, res, next) => {
   }
 };
 
-export const logout = (req, res, next) => {
-  const hasAuthCookie = Boolean(req.cookies?.[AUTH_COOKIE_NAME]);
-  if (hasAuthCookie && !req.get('authorization')) {
-    const cookieCsrf = req.cookies?.[CSRF_COOKIE_NAME];
-    const headerCsrf = req.get('x-csrf-token');
-    if (!tokensMatchTimingSafe(cookieCsrf, headerCsrf)) {
-      next(new AppError('Invalid or missing CSRF token.', 403, 'CSRF_TOKEN_INVALID'));
-      return;
+export const logout = async (req, res, next) => {
+  try {
+    const authHeader = req.get('authorization') || req.headers?.authorization || '';
+    const bearerMatch = typeof authHeader === 'string' ? /^Bearer\s+(.+)$/i.exec(authHeader.trim()) : null;
+    const bearerToken = bearerMatch && bearerMatch[1] ? bearerMatch[1].trim() : '';
+
+    let verifiedBearerPayload = null;
+    if (bearerToken) {
+      try {
+        verifiedBearerPayload = await verifyJwtAndRevocation(bearerToken);
+      } catch {
+        verifiedBearerPayload = null;
+      }
     }
+
+    const cookieToken = req.cookies?.[AUTH_COOKIE_NAME];
+    const hasAuthCookie = typeof cookieToken === 'string' && Boolean(cookieToken.trim());
+
+    // Prevent CSRF bypass via forged/invalid Authorization headers when an auth cookie is present
+    if (hasAuthCookie && !verifiedBearerPayload) {
+      const cookieCsrf = req.cookies?.[CSRF_COOKIE_NAME];
+      const headerCsrf = req.get('x-csrf-token');
+      if (!tokensMatchTimingSafe(cookieCsrf, headerCsrf)) {
+        next(new AppError('Invalid or missing CSRF token.', 403, 'CSRF_TOKEN_INVALID'));
+        return;
+      }
+    }
+
+    const tokenToRevoke = verifiedBearerPayload
+      ? bearerToken
+      : hasAuthCookie
+        ? cookieToken.trim()
+        : '';
+
+    if (tokenToRevoke) {
+      try {
+        const { secret } = getJwtConfig();
+        const decoded = jwt.verify(tokenToRevoke, secret, { algorithms: ['HS256'] });
+        if (decoded && typeof decoded === 'object' && decoded.jti) {
+          await revokeToken({
+            jti: decoded.jti,
+            userId: decoded.sub,
+            exp: decoded.exp,
+          });
+        }
+      } catch {
+        // Ignore already-invalid/expired tokens during cookie cleanup
+      }
+    }
+
+    res.clearCookie(AUTH_COOKIE_NAME, getCookieOptions({ httpOnly: true }));
+    res.clearCookie(CSRF_COOKIE_NAME, getCookieOptions({ httpOnly: false }));
+
+    res.status(200).json({
+      ok: true,
+      message: 'Logged out successfully.',
+    });
+  } catch (error) {
+    next(error);
   }
-
-  res.clearCookie(AUTH_COOKIE_NAME, getCookieOptions({ httpOnly: true }));
-  res.clearCookie(CSRF_COOKIE_NAME, getCookieOptions({ httpOnly: false }));
-
-  res.status(200).json({
-    ok: true,
-    message: 'Logged out successfully.',
-  });
 };

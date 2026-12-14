@@ -15,10 +15,8 @@ import {
   resolveMemoryCoordinates,
   resolveMemoryStateName,
 } from '../utils/memoryStorage';
-import {
-  useMemoriesWithPhotos,
-  formatMemoryDate,
-} from '../hooks/useMemoriesWithPhotos';
+import { useMemoriesWithPhotos, formatMemoryDate } from '../hooks/useMemoriesWithPhotos';
+import { isSafeMarkerImageUrl } from '../utils/urlSecurity';
 
 const CENTER_POSITION = [22.9734, 78.6569];
 const INDIA_BOUNDS = [
@@ -73,7 +71,7 @@ const createMemoryMarkerIcon = ({ thumbnailUrl, count, isSelected, locationName 
       ? `<span style="position:absolute;top:-5px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:9999px;background:#D93608;color:#FFFFFF;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #FFFFFF;box-shadow:0 2px 6px rgba(0,0,0,0.22);font-family:Inter,sans-serif;">${count}</span>`
       : '';
 
-  if (thumbnailUrl) {
+  if (thumbnailUrl && isSafeMarkerImageUrl(thumbnailUrl)) {
     const safeUrl = escapeHtml(thumbnailUrl);
     return L.divIcon({
       className: 'tm-custom-marker',
@@ -279,8 +277,15 @@ const countVerifiedPhotos = (memory, photoUrls) => {
 
 const MemoryMap = () => {
   const navigate = useNavigate();
-  const { memories, photoUrls, refreshMemories, deleteMemoryWithImages } =
-    useMemoriesWithPhotos();
+  const {
+    memories,
+    photoUrls,
+    isLoadingMemories,
+    memoriesError,
+    clearMemoriesError,
+    refreshMemories,
+    deleteMemoryWithImages,
+  } = useMemoriesWithPhotos();
 
   // Search & Filter states
   const [searchQuery, setSearchQuery] = useState('');
@@ -1036,6 +1041,22 @@ const MemoryMap = () => {
                 message={statusMessage}
                 onDismiss={() => setStatusMessage('')}
               />
+            )}
+
+            {memoriesError && (
+              <StatusBanner
+                message={memoriesError}
+                variant="error"
+                actionLabel="Retry Sync"
+                onAction={refreshMemories}
+                onDismiss={clearMemoriesError}
+              />
+            )}
+
+            {isLoadingMemories && memories.length === 0 && (
+              <div className="bg-white/95 backdrop-blur-md border border-[#E9E3D9] rounded-xl px-4 py-2.5 text-xs text-stone-600 shadow-sm">
+                Syncing your saved memories...
+              </div>
             )}
           </div>
         </div>

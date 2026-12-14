@@ -5,7 +5,8 @@ import cookieParser from 'cookie-parser';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { connectDatabase, getDatabaseStatus } from './config/db.js';
-import { validateEnvironment } from './config/env.js';
+import { validateEnvironment, parseTrustProxySetting } from './config/env.js';
+import { securityHeaders } from './middleware/securityHeaders.js';
 import { getAIServiceStatus } from './services/aiService.js';
 import { getCloudinaryStatus } from './config/cloudinary.js';
 import authRoutes from './routes/authRoutes.js';
@@ -25,6 +26,12 @@ const parseAllowedOrigins = () => {
 
 export const createApp = () => {
   const app = express();
+  app.disable('x-powered-by');
+
+  const trustProxy = parseTrustProxySetting(process.env.TRUST_PROXY);
+  app.set('trust proxy', trustProxy);
+
+  app.use(securityHeaders);
   const allowedOrigins = parseAllowedOrigins();
 
   app.use(

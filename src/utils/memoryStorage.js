@@ -15,6 +15,9 @@ const generateMemoryId = () => {
 };
 
 const readLocationsReadOnly = () => {
+  if (typeof localStorage === 'undefined') {
+    return DEFAULT_DEMO_LOCATIONS;
+  }
   try {
     const raw = localStorage.getItem('travelMapLocations');
     if (raw) {
@@ -233,8 +236,67 @@ const isValidMemoryRecord = (item) => {
   return true;
 };
 
+const normalizePhotoMetadata = (photo) => {
+  if (!photo || typeof photo !== 'object' || Array.isArray(photo)) {
+    return null;
+  }
+
+  const id = typeof photo.id === 'string' ? photo.id.trim() : '';
+  const publicId = typeof photo.publicId === 'string' ? photo.publicId.trim() : '';
+  const secureUrl = typeof photo.secureUrl === 'string' ? photo.secureUrl.trim() : '';
+  if (!id || !secureUrl.startsWith('https://')) {
+    return null;
+  }
+
+  return {
+    id,
+    userId: typeof photo.userId === 'string' ? photo.userId.trim() : '',
+    publicId,
+    secureUrl,
+    format: typeof photo.format === 'string' ? photo.format.trim().toLowerCase() : 'jpeg',
+    bytes: Number.isFinite(Number(photo.bytes)) ? Number(photo.bytes) : 0,
+    width: Number.isFinite(Number(photo.width)) ? Number(photo.width) : 0,
+    height: Number.isFinite(Number(photo.height)) ? Number(photo.height) : 0,
+    resourceType: 'image',
+    memoryId: typeof photo.memoryId === 'string' && photo.memoryId.trim() ? photo.memoryId.trim() : null,
+    createdAt: typeof photo.createdAt === 'string' ? photo.createdAt : '',
+    updatedAt: typeof photo.updatedAt === 'string' ? photo.updatedAt : '',
+  };
+};
+
+const normalizePhotoMetadataList = (photos) => {
+  if (!Array.isArray(photos)) return [];
+  const seenIds = new Set();
+  const normalized = [];
+
+  for (const item of photos) {
+    const clean = normalizePhotoMetadata(item);
+    if (!clean || seenIds.has(clean.id)) continue;
+    seenIds.add(clean.id);
+    normalized.push(clean);
+  }
+
+  return normalized;
+};
+
+const normalizeTags = (tags) => {
+  if (!Array.isArray(tags)) return [];
+  const seen = new Set();
+  const result = [];
+  for (const tag of tags) {
+    if (typeof tag !== 'string') continue;
+    const trimmed = tag.trim().slice(0, 40);
+    if (trimmed && !seen.has(trimmed.toLowerCase())) {
+      seen.add(trimmed.toLowerCase());
+      result.push(trimmed);
+    }
+  }
+  return result;
+};
+
 const normalizeMemoryRecord = (item) => {
   const coords = extractValidCoords(item.lat, item.lng);
+  const photos = normalizePhotoMetadataList(item.photos);
   return {
     id: item.id.trim(),
     locationId: item.locationId.trim(),
@@ -245,10 +307,28 @@ const normalizeMemoryRecord = (item) => {
     photoIds: Array.isArray(item.photoIds)
       ? item.photoIds.filter((pid) => typeof pid === 'string' && pid.trim())
       : [],
+    photos,
+    tags: normalizeTags(item.tags),
+    source: 'local',
     createdAt: typeof item.createdAt === 'string' ? item.createdAt : new Date().toISOString(),
     updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : new Date().toISOString(),
     ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
+    ...(typeof item.stateName === 'string' && item.stateName.trim()
+      ? { stateName: item.stateName.trim() }
+      : {}),
   };
+};
+
+export const getRawLegacyMemories = () => {
+  try {
+    const raw = localStorage.getItem(MEMORIES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (error) {
+    console.error('Error reading raw travelMapMemories from localStorage:', error);
+    return [];
+  }
 };
 
 export const getAllMemories = () => {
@@ -283,12 +363,23 @@ const persistMemories = (memories) => {
   notifyMemoriesChange();
 };
 
-export const getMemoriesByLocation = (location) => {
+export const getLocationMatchingKeys = (location) => {
   const primaryId = resolveLocationId(location);
   const coordKey = getCoordLocationKey(location);
   const rawId = location && typeof location.id === 'string' ? location.id.trim() : '';
 
-  const matchingKeys = new Set([primaryId, coordKey, rawId].filter(Boolean));
+  return new Set([primaryId, coordKey, rawId].filter(Boolean));
+};
+
+export const doesMemoryMatchLocation = (memory, location) => {
+  if (!memory || typeof memory !== 'object') return false;
+  const matchingKeys = getLocationMatchingKeys(location);
+  if (matchingKeys.size === 0) return false;
+  return matchingKeys.has(memory.locationId);
+};
+
+export const getMemoriesByLocation = (location) => {
+  const matchingKeys = getLocationMatchingKeys(location);
   if (matchingKeys.size === 0) {
     return [];
   }
@@ -308,6 +399,8 @@ export const createMemory = ({
   description,
   visitDate,
   photoIds = [],
+  photos = [],
+  tags = [],
 }) => {
   const locationId = resolveLocationId(location);
   if (!locationId) {
@@ -329,6 +422,9 @@ export const createMemory = ({
     photoIds: Array.isArray(photoIds)
       ? photoIds.filter((pid) => typeof pid === 'string' && pid.trim())
       : [],
+    photos: normalizePhotoMetadataList(photos),
+    tags: normalizeTags(tags),
+    source: 'local',
     createdAt: now,
     updatedAt: now,
     ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
@@ -340,7 +436,7 @@ export const createMemory = ({
   return newMemory;
 };
 
-export const updateMemory = (memoryId, { title, description, visitDate, photoIds }) => {
+export const updateMemory = (memoryId, { title, description, visitDate, photoIds, photos }) => {
   if (typeof memoryId !== 'string' || !memoryId.trim()) {
     return null;
   }
@@ -366,6 +462,9 @@ export const updateMemory = (memoryId, { title, description, visitDate, photoIds
       photoIds: Array.isArray(photoIds)
         ? photoIds.filter((pid) => typeof pid === 'string' && pid.trim())
         : memory.photoIds,
+      photos: Array.isArray(photos)
+        ? normalizePhotoMetadataList(photos)
+        : normalizePhotoMetadataList(memory.photos),
       updatedAt: now,
     };
 

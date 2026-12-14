@@ -10,6 +10,8 @@ const MemoryDetailsModal = ({
 }) => {
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [failedPhotoIds, setFailedPhotoIds] = useState({});
   const dialogRef = useRef(null);
 
   useEffect(() => {
@@ -36,8 +38,13 @@ const MemoryDetailsModal = ({
   const handleConfirmDelete = async () => {
     if (isDeleting) return;
     setIsDeleting(true);
+    setDeleteError('');
     try {
       await onDelete(memory);
+    } catch (error) {
+      setDeleteError(
+        error?.message || 'Unable to delete cloud photos for this memory. Please try again.'
+      );
     } finally {
       setIsDeleting(false);
     }
@@ -64,9 +71,20 @@ const MemoryDetailsModal = ({
         {/* Header */}
         <div className="px-4 sm:px-6 py-4 border-b border-[#E9E3D9] bg-white rounded-t-2xl flex items-start justify-between gap-3">
           <div className="space-y-1 min-w-0">
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-[#C92D00] bg-orange-50/90 border border-orange-200/80 px-2.5 py-0.5 rounded-full">
-              <span aria-hidden="true">📍</span> {memory.locationName}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-[#C92D00] bg-orange-50/90 border border-orange-200/80 px-2.5 py-0.5 rounded-full">
+                <span aria-hidden="true">📍</span> {memory.locationName}
+              </span>
+              <span
+                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider border ${
+                  memory.source === 'cloud'
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-stone-100 text-stone-600 border-stone-200'
+                }`}
+              >
+                {memory.source === 'cloud' ? 'Cloud Synced' : 'Local Only'}
+              </span>
+            </div>
             <h2
               id="memory-details-modal-title"
               className="text-xl sm:text-2xl font-bold font-serif text-[#292521] tracking-tight break-words pt-1"
@@ -116,15 +134,18 @@ const MemoryDetailsModal = ({
                     key={photoId}
                     className="bg-white border border-[#E9E3D9] rounded-xl overflow-hidden aspect-[16/10] shadow-2xs"
                   >
-                    {photoUrls[photoId] ? (
+                    {photoUrls[photoId] && !failedPhotoIds[photoId] ? (
                       <img
                         src={photoUrls[photoId]}
                         alt={`${memory.title} photo ${idx + 1}`}
+                        onError={() =>
+                          setFailedPhotoIds((prev) => ({ ...prev, [photoId]: true }))
+                        }
                         className="w-full h-full object-cover"
                       />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-xs text-stone-400 bg-[#F3EFE6]">
-                        Photo unavailable in this browser
+                        {photoUrls[photoId] ? 'Photo asset unavailable' : 'Photo unavailable in this browser'}
                       </div>
                     )}
                   </div>
@@ -135,28 +156,38 @@ const MemoryDetailsModal = ({
 
           {/* Delete Confirmation */}
           {isConfirmingDelete && (
-            <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-              <p className="text-xs sm:text-sm font-medium text-red-900">
-                Delete this memory and its saved photos? Your travel location will remain intact.
-              </p>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setIsConfirmingDelete(false)}
-                  disabled={isDeleting}
-                  className="px-3.5 py-1.5 rounded-xl text-xs font-medium text-[#292521] bg-white border border-[#E9E3D9] hover:bg-[#F8F6F1] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-400"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmDelete}
-                  disabled={isDeleting}
-                  className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2"
-                >
-                  {isDeleting ? 'Deleting...' : 'Confirm Delete'}
-                </button>
+            <div className="bg-red-50 border border-red-200 rounded-xl p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <p className="text-xs sm:text-sm font-medium text-red-900">
+                  Delete this memory and its saved photos? Your travel location will remain intact.
+                </p>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeleteError('');
+                      setIsConfirmingDelete(false);
+                    }}
+                    disabled={isDeleting}
+                    className="px-3.5 py-1.5 rounded-xl text-xs font-medium text-[#292521] bg-white border border-[#E9E3D9] hover:bg-[#F8F6F1] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-400"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmDelete}
+                    disabled={isDeleting}
+                    className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2"
+                  >
+                    {isDeleting ? 'Deleting...' : 'Confirm Delete'}
+                  </button>
+                </div>
               </div>
+              {deleteError && (
+                <p role="alert" className="text-xs text-red-700 font-medium">
+                  {deleteError}
+                </p>
+              )}
             </div>
           )}
 

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import Map from '../components/Map';
 import MemoryDetailsModal from '../components/MemoryDetailsModal';
 import AddMemoryModal from '../components/AddMemoryModal';
+import StatusBanner from '../components/ui/StatusBanner';
 import heroImg from '../assets/travel-journal-hero.jpg';
 import { DEFAULT_DEMO_LOCATIONS } from '../data/locations';
 import {
@@ -40,8 +41,15 @@ const getSortableTime = (memory) => {
 };
 
 const Home = () => {
-  const { memories, photoUrls, refreshMemories, deleteMemoryWithImages } =
-    useMemoriesWithPhotos();
+  const {
+    memories,
+    photoUrls,
+    isLoadingMemories,
+    memoriesError,
+    clearMemoriesError,
+    refreshMemories,
+    deleteMemoryWithImages,
+  } = useMemoriesWithPhotos();
 
   const [locationStats, setLocationStats] = useState(getInitialLocationStats);
   const [selectedMemory, setSelectedMemory] = useState(null);
@@ -260,7 +268,19 @@ const Home = () => {
             </Link>
           </div>
 
-          {showcaseMemories.length === 0 ? (
+          <StatusBanner
+            message={memoriesError}
+            variant="error"
+            actionLabel="Retry Sync"
+            onAction={refreshMemories}
+            onDismiss={clearMemoriesError}
+          />
+
+          {isLoadingMemories && showcaseMemories.length === 0 ? (
+            <div className="bg-[#F8F6F1] border border-[#E9E3D9] rounded-3xl p-8 sm:p-12 text-center text-sm text-stone-500">
+              Syncing your saved memories...
+            </div>
+          ) : showcaseMemories.length === 0 ? (
             <div className="bg-[#F8F6F1] border border-[#E9E3D9] rounded-3xl p-8 sm:p-12 text-center space-y-4">
               <div className="w-12 h-12 rounded-full bg-white border border-[#E9E3D9] text-[#D93608] flex items-center justify-center mx-auto shadow-2xs">
                 <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">

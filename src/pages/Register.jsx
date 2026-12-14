@@ -11,6 +11,44 @@ import {
 } from '../styles/designTokens';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const COMMON_WEAK_PASSWORDS = new Set([
+  'password',
+  'password1',
+  'password12',
+  'password123',
+  '12345678',
+  '123456789',
+  '1234567890',
+  'qwerty123',
+  'admin123',
+  'welcome123',
+  'letmein123',
+  'iloveyou1',
+  'abcdef12',
+  'abcd1234',
+]);
+
+const validatePasswordStrength = (password) => {
+  if (typeof password !== 'string' || password.length < 8) {
+    return 'Password must be at least 8 characters long.';
+  }
+  if (password.length > 128) {
+    return 'Password must not exceed 128 characters.';
+  }
+  if (!password.trim()) {
+    return 'Password cannot consist only of whitespace.';
+  }
+  if (/^(.)\1+$/.test(password)) {
+    return 'Password cannot consist of a single repeated character.';
+  }
+  if (COMMON_WEAK_PASSWORDS.has(password.toLowerCase())) {
+    return 'Please choose a stronger, less predictable password.';
+  }
+  if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
+    return 'Password must include at least one letter and one number.';
+  }
+  return '';
+};
 
 const Register = () => {
   const { isAuthenticated, isLoading, register } = useAuth();
@@ -44,10 +82,9 @@ const Register = () => {
       errors.email = 'Please enter a valid email address.';
     }
 
-    if (password.length < 8) {
-      errors.password = 'Password must be at least 8 characters long.';
-    } else if (password.length > 128) {
-      errors.password = 'Password must not exceed 128 characters.';
+    const passwordError = validatePasswordStrength(password);
+    if (passwordError) {
+      errors.password = passwordError;
     }
 
     if (confirmPassword !== password) {

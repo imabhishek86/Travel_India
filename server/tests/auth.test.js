@@ -133,11 +133,13 @@ describe('TravelMap India Backend Authentication (Step 11.8)', () => {
     assert.equal(body.data.user.fullName, 'Aarav Sharma');
     assert.equal(body.data.user.email, 'aarav.test@example.com');
     assert.equal(body.data.user.password, undefined);
-    assert.ok(body.data.token);
+    // Raw JWT must NOT be returned in JSON when HttpOnly cookies are used
+    assert.equal(body.data.token, undefined);
     assert.ok(body.data.csrfToken);
 
     const setCookies = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
-    assert.ok(setCookies.some((c) => c.startsWith('travelmap_token=') && /HttpOnly/i.test(c)));
+    const authCookie = setCookies.find((c) => c.startsWith('travelmap_token='));
+    assert.ok(authCookie && /HttpOnly/i.test(authCookie));
     assert.ok(setCookies.some((c) => c.startsWith('travelmap_csrf=')));
 
     // Verify stored MongoDB record has bcrypt hash (not plaintext)
@@ -147,7 +149,9 @@ describe('TravelMap India Backend Authentication (Step 11.8)', () => {
     assert.notEqual(dbUser.password, 'StrongPassword123');
     assert.ok(dbUser.password.startsWith('$2'));
 
-    registeredToken = body.data.token;
+    const tokenMatch = /^travelmap_token=([^;]+)/.exec(authCookie || '');
+    registeredToken = tokenMatch ? decodeURIComponent(tokenMatch[1]) : '';
+    assert.ok(registeredToken);
     registeredUserId = body.data.user.id;
     registeredCookies = setCookies;
   });
@@ -196,7 +200,7 @@ describe('TravelMap India Backend Authentication (Step 11.8)', () => {
     assert.equal(bodyMissing.error.message, 'Invalid email or password.');
   });
 
-  it('logs in with valid credentials and returns safe user + token', async () => {
+  it('logs in with valid credentials and sets HttpOnly cookie without returning raw JWT', async () => {
     const res = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -210,8 +214,16 @@ describe('TravelMap India Backend Authentication (Step 11.8)', () => {
     assert.equal(body.ok, true);
     assert.equal(body.data.user.email, 'aarav.test@example.com');
     assert.equal(body.data.user.password, undefined);
-    assert.ok(body.data.token);
-    registeredToken = body.data.token;
+    assert.equal(body.data.token, undefined);
+    assert.ok(body.data.csrfToken);
+
+    const setCookies = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
+    const authCookie = setCookies.find((c) => c.startsWith('travelmap_token='));
+    assert.ok(authCookie && /HttpOnly/i.test(authCookie));
+    const tokenMatch = /^travelmap_token=([^;]+)/.exec(authCookie || '');
+    registeredToken = tokenMatch ? decodeURIComponent(tokenMatch[1]) : '';
+    assert.ok(registeredToken);
+    registeredCookies = setCookies;
   });
 
   it('rejects missing, invalid, and expired tokens on /api/auth/me and protected routes', async () => {
@@ -263,10 +275,24 @@ describe('TravelMap India Backend Authentication (Step 11.8)', () => {
     assert.equal(memJson.ok, true);
   });
 
-  it('logs out and clears HttpOnly auth + CSRF cookies', async () => {
+  it('logs out, clears HttpOnly auth + CSRF cookies, and revokes old JWT immediately', async () => {
     const cookieHeader = registeredCookies.map((c) => c.split(';')[0]).join('; ');
     const csrfMatch = /travelmap_csrf=([^;]+)/.exec(cookieHeader);
     const csrfValue = csrfMatch ? csrfMatch[1] : '';
+
+    // Start a second separate session (Device B) before Device A logs out
+    const secondLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'aarav.test@example.com',
+        password: 'StrongPassword123',
+      }),
+    });
+    assert.equal(secondLogin.status, 200);
+    const secondCookies = (secondLogin.headers.getSetCookie ? secondLogin.headers.getSetCookie() : [])
+      .map((c) => c.split(';')[0])
+      .join('; ');
 
     // Cookie logout without CSRF token should be rejected with 403
     const badLogout = await fetch(`${baseUrl}/api/auth/logout`, {
@@ -287,5 +313,24 @@ describe('TravelMap India Backend Authentication (Step 11.8)', () => {
     const clearedCookies = okLogout.headers.getSetCookie ? okLogout.headers.getSetCookie() : [];
     assert.ok(clearedCookies.some((c) => c.startsWith('travelmap_token=;')));
     assert.ok(clearedCookies.some((c) => c.startsWith('travelmap_csrf=;')));
+
+    // Replaying revoked Device A JWT via Cookie or Bearer is rejected with 401 TOKEN_REVOKED
+    const replayBearer = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${registeredToken}` },
+    });
+    assert.equal(replayBearer.status, 401);
+    assert.equal((await replayBearer.json()).error.code, 'TOKEN_REVOKED');
+
+    const replayCookie = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Cookie: cookieHeader },
+    });
+    assert.equal(replayCookie.status, 401);
+    assert.equal((await replayCookie.json()).error.code, 'TOKEN_REVOKED');
+
+    // Device B remains authenticated
+    const secondMe = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Cookie: secondCookies },
+    });
+    assert.equal(secondMe.status, 200);
   });
 });

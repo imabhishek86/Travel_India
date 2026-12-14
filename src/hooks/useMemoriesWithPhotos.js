@@ -1,15 +1,27 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useAuth } from './useAuth';
 import {
   MEMORIES_STORAGE_KEY,
   MEMORIES_CHANGE_EVENT,
   getAllMemories,
   deleteMemory,
 } from '../utils/memoryStorage';
+import { revokeImageUrls } from '../utils/memoryImageStorage';
 import {
-  getMemoryImagesMap,
-  deleteMemoryImages,
-  revokeImageUrls,
-} from '../utils/memoryImageStorage';
+  MONGO_OBJECT_ID_PATTERN,
+  resolveMemoriesPhotoUrls,
+  deleteMemoryPhotosByIds,
+} from '../utils/memoryPhotoManager';
+import {
+  subscribeCloudMemories,
+  getCloudMemorySnapshot,
+  fetchCloudMemories,
+  syncCloudMemoriesIfStale,
+  clearCloudMemories,
+  clearCloudMemoriesError,
+  deleteCloudMemory,
+  mergeCloudAndLocalMemories,
+} from '../utils/cloudMemoryStore';
 
 export const formatMemoryDate = (visitDate) => {
   if (!visitDate) return 'Date not recorded';
@@ -23,42 +35,107 @@ export const formatMemoryDate = (visitDate) => {
 };
 
 export const useMemoriesWithPhotos = () => {
-  const [memories, setMemories] = useState(() => getAllMemories());
+  const { user, isAuthenticated, isLoading: isAuthLoading } = useAuth();
+  const userId = user?.id || '';
+
+  const [localMemories, setLocalMemories] = useState(() => getAllMemories());
+  const [cloudSnapshot, setCloudSnapshot] = useState(() => getCloudMemorySnapshot());
   const [photoUrls, setPhotoUrls] = useState({});
   const activeUrlsRef = useRef({});
 
-  const refreshMemories = useCallback(() => {
-    setMemories(getAllMemories());
-  }, []);
+  const refreshMemories = useCallback(async () => {
+    setLocalMemories(getAllMemories());
+    if (isAuthenticated && userId) {
+      await fetchCloudMemories(userId, { force: true });
+    }
+  }, [isAuthenticated, userId]);
 
   useEffect(() => {
-    const syncMemories = (event) => {
+    const syncLocalMemories = (event) => {
       if (
         !event ||
         event.type === MEMORIES_CHANGE_EVENT ||
         !event.key ||
         event.key === MEMORIES_STORAGE_KEY
       ) {
-        setMemories(getAllMemories());
+        setLocalMemories(getAllMemories());
       }
     };
 
-    window.addEventListener('storage', syncMemories);
-    window.addEventListener(MEMORIES_CHANGE_EVENT, syncMemories);
+    const unsubscribeCloud = subscribeCloudMemories(() => {
+      setCloudSnapshot(getCloudMemorySnapshot());
+    });
+
+    window.addEventListener('storage', syncLocalMemories);
+    window.addEventListener(MEMORIES_CHANGE_EVENT, syncLocalMemories);
     return () => {
-      window.removeEventListener('storage', syncMemories);
-      window.removeEventListener(MEMORIES_CHANGE_EVENT, syncMemories);
+      unsubscribeCloud();
+      window.removeEventListener('storage', syncLocalMemories);
+      window.removeEventListener(MEMORIES_CHANGE_EVENT, syncLocalMemories);
     };
   }, []);
 
   useEffect(() => {
+    if (isAuthLoading) {
+      return;
+    }
+
+    if (isAuthenticated && userId) {
+      fetchCloudMemories(userId);
+    } else {
+      clearCloudMemories();
+    }
+  }, [isAuthLoading, isAuthenticated, userId]);
+
+  // Multi-device & offline recovery synchronization on focus, tab visibility, or reconnect
+  useEffect(() => {
+    if (isAuthLoading || !isAuthenticated || !userId) {
+      return undefined;
+    }
+
+    const handleSyncTrigger = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      syncCloudMemoriesIfStale(userId, { minIntervalMs: 5000 });
+    };
+
+    const handleOnline = () => {
+      fetchCloudMemories(userId, { force: true, silent: true });
+    };
+
+    window.addEventListener('focus', handleSyncTrigger);
+    window.addEventListener('online', handleOnline);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleSyncTrigger);
+    }
+
+    return () => {
+      window.removeEventListener('focus', handleSyncTrigger);
+      window.removeEventListener('online', handleOnline);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleSyncTrigger);
+      }
+    };
+  }, [isAuthLoading, isAuthenticated, userId]);
+
+  const activeCloudMemories = useMemo(() => {
+    if (!isAuthenticated || !userId || cloudSnapshot.ownerUserId !== userId) {
+      return [];
+    }
+    return cloudSnapshot.memories;
+  }, [isAuthenticated, userId, cloudSnapshot]);
+
+  const memories = useMemo(
+    () => mergeCloudAndLocalMemories(activeCloudMemories, localMemories),
+    [activeCloudMemories, localMemories]
+  );
+
+  useEffect(() => {
     let isCancelled = false;
-    const allPhotoIds = memories.flatMap((memory) =>
-      Array.isArray(memory.photoIds) ? memory.photoIds : []
-    );
 
     const loadImages = async () => {
-      const nextUrlMap = await getMemoryImagesMap(allPhotoIds);
+      const nextUrlMap = await resolveMemoriesPhotoUrls(memories);
       if (isCancelled) {
         revokeImageUrls(nextUrlMap);
         return;
@@ -85,17 +162,47 @@ export const useMemoriesWithPhotos = () => {
 
   const deleteMemoryWithImages = useCallback(async (memory) => {
     if (!memory || !memory.id) return;
-    const photoIdsToDelete = Array.isArray(memory.photoIds) ? memory.photoIds : [];
-    deleteMemory(memory.id);
-    if (photoIdsToDelete.length > 0) {
-      await deleteMemoryImages(photoIdsToDelete);
+
+    const isCloudRecord =
+      memory.source === 'cloud' || MONGO_OBJECT_ID_PATTERN.test(String(memory.id || ''));
+
+    if (isCloudRecord) {
+      await deleteCloudMemory(memory.id);
+      return;
     }
-    setMemories(getAllMemories());
+
+    const photoIdsToDelete = Array.isArray(memory.photoIds) ? memory.photoIds : [];
+    if (photoIdsToDelete.length > 0) {
+      await deleteMemoryPhotosByIds({
+        photoIds: photoIdsToDelete,
+        cloudPhotos: Array.isArray(memory.photos) ? memory.photos : [],
+      });
+    }
+    deleteMemory(memory.id);
+    setLocalMemories(getAllMemories());
   }, []);
+
+  const isCloudSynced = Boolean(
+    !isAuthLoading &&
+      isAuthenticated &&
+      userId &&
+      cloudSnapshot.ownerUserId === userId &&
+      cloudSnapshot.hasLoadedOnce
+  );
 
   return {
     memories,
+    cloudMemories: activeCloudMemories,
+    localMemories,
     photoUrls,
+    isLoadingMemories: Boolean(
+      isAuthLoading || (isAuthenticated && (!isCloudSynced && cloudSnapshot.isLoading))
+    ),
+    isSyncingMemories: Boolean(isAuthenticated && cloudSnapshot.isSyncing),
+    isCloudSynced,
+    lastSyncedAt: isCloudSynced ? cloudSnapshot.lastSyncedAt : null,
+    memoriesError: isAuthenticated ? cloudSnapshot.error : '',
+    clearMemoriesError: clearCloudMemoriesError,
     refreshMemories,
     deleteMemoryWithImages,
   };

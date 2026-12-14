@@ -1,11 +1,11 @@
 import mongoose from 'mongoose';
 import { AppError } from '../utils/appError.js';
+import { isValidSafeImageUrl, validatePasswordStrength } from '../utils/securityValidation.js';
 
 const MAX_MESSAGE_LENGTH = 1000;
-const MAX_CONTEXT_ITEMS = 50;
+const MAX_SCOPED_MEMORY_IDS = 25;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const SAFE_IMAGE_URL_PATTERN = /^(https?:\/\/|\/)/i;
 
 const sanitizeText = (value, maxLength) => {
   if (typeof value !== 'string') return '';
@@ -44,12 +44,9 @@ export const validateRegisterPayload = (req, _res, next) => {
     sanitized.email = normalizedEmail;
   }
 
-  if (typeof body.password !== 'string' || body.password.length < 8) {
-    errors.push('Password is required and must be at least 8 characters.');
-  } else if (body.password.length > 128) {
-    errors.push('Password must not exceed 128 characters.');
-  } else if (!body.password.trim()) {
-    errors.push('Password cannot consist only of whitespace.');
+  const passwordError = validatePasswordStrength(body.password);
+  if (passwordError) {
+    errors.push(passwordError);
   } else {
     sanitized.password = body.password;
   }
@@ -65,8 +62,8 @@ export const validateRegisterPayload = (req, _res, next) => {
       errors.push('profileImage must be a string URL.');
     } else {
       const trimmedUrl = body.profileImage.trim();
-      if (trimmedUrl.length > 500 || !SAFE_IMAGE_URL_PATTERN.test(trimmedUrl)) {
-        errors.push('profileImage must be a valid http(s) or relative path URL.');
+      if (!isValidSafeImageUrl(trimmedUrl)) {
+        errors.push('profileImage must be a valid http(s) URL or single-slash relative path.');
       } else {
         sanitized.profileImage = trimmedUrl;
       }
@@ -144,44 +141,38 @@ export const validateAssistantChat = (req, _res, next) => {
     return;
   }
 
-  if (body.memoryContext !== undefined && !Array.isArray(body.memoryContext)) {
-    next(new AppError('memoryContext must be an array.', 400, 'VALIDATION_ERROR'));
-    return;
-  }
+  let validatedMemoryIds = null;
+  if (body.memoryIds !== undefined) {
+    if (!Array.isArray(body.memoryIds) || body.memoryIds.length > MAX_SCOPED_MEMORY_IDS) {
+      next(
+        new AppError(
+          `memoryIds must be an array of at most ${MAX_SCOPED_MEMORY_IDS} valid memory IDs.`,
+          400,
+          'VALIDATION_ERROR'
+        )
+      );
+      return;
+    }
 
-  const rawContext = Array.isArray(body.memoryContext) ? body.memoryContext : [];
-  if (rawContext.length > MAX_CONTEXT_ITEMS) {
-    next(
-      new AppError(
-        `memoryContext must not exceed ${MAX_CONTEXT_ITEMS} items per request.`,
-        400,
-        'VALIDATION_ERROR'
-      )
-    );
-    return;
+    const seenIds = new Set();
+    const cleanedIds = [];
+    for (const rawId of body.memoryIds) {
+      if (typeof rawId !== 'string' || !mongoose.Types.ObjectId.isValid(rawId.trim())) {
+        next(new AppError('Each memoryId must be a valid MongoDB ObjectId.', 400, 'VALIDATION_ERROR'));
+        return;
+      }
+      const trimmedId = rawId.trim();
+      if (!seenIds.has(trimmedId)) {
+        seenIds.add(trimmedId);
+        cleanedIds.push(trimmedId);
+      }
+    }
+    validatedMemoryIds = cleanedIds;
   }
-
-  // Whitelist strictly non-sensitive memory fields from client context
-  const sanitizedContext = rawContext
-    .filter((item) => item && typeof item === 'object' && !Array.isArray(item))
-    .map((item) => ({
-      id: sanitizeText(item.id, 80),
-      title: sanitizeText(item.title, 200),
-      locationName: sanitizeText(item.locationName, 200),
-      visitDate: DATE_PATTERN.test(String(item.visitDate || '').trim())
-        ? String(item.visitDate).trim()
-        : '',
-      description: sanitizeText(item.description, 600),
-      photoCount:
-        typeof item.photoCount === 'number' && Number.isFinite(item.photoCount) && item.photoCount >= 0
-          ? Math.min(Math.floor(item.photoCount), 100)
-          : 0,
-    }))
-    .filter((item) => item.title || item.locationName || item.description);
 
   req.validatedChat = {
     message: trimmedMessage,
-    memoryContext: sanitizedContext,
+    memoryIds: validatedMemoryIds,
   };
   next();
 };
@@ -245,7 +236,7 @@ export const validateMemoryPayload = (isUpdate = false) => (req, _res, next) => 
     }
   }
 
-  if (body.lat !== undefined) {
+  if (body.lat !== undefined && body.lat !== null && body.lat !== '') {
     const lat = Number(body.lat);
     if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
       errors.push('lat must be a valid latitude between -90 and 90.');
@@ -254,7 +245,7 @@ export const validateMemoryPayload = (isUpdate = false) => (req, _res, next) => 
     }
   }
 
-  if (body.lng !== undefined) {
+  if (body.lng !== undefined && body.lng !== null && body.lng !== '') {
     const lng = Number(body.lng);
     if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
       errors.push('lng must be a valid longitude between -180 and 180.');
@@ -267,9 +258,74 @@ export const validateMemoryPayload = (isUpdate = false) => (req, _res, next) => 
     if (!Array.isArray(body.photoIds) || body.photoIds.length > 20) {
       errors.push('photoIds must be an array of at most 20 string IDs.');
     } else {
-      sanitized.photoIds = body.photoIds
-        .filter((pid) => typeof pid === 'string' && pid.trim() && !pid.startsWith('data:'))
-        .map((pid) => pid.trim().slice(0, 120));
+      const uniquePhotoIds = [];
+      const seen = new Set();
+      let hasInvalidPhotoId = false;
+
+      for (const rawPid of body.photoIds) {
+        if (typeof rawPid !== 'string' || !rawPid.trim() || rawPid.startsWith('data:')) {
+          hasInvalidPhotoId = true;
+          break;
+        }
+        const trimmedPid = rawPid.trim();
+        if (!mongoose.Types.ObjectId.isValid(trimmedPid)) {
+          hasInvalidPhotoId = true;
+          break;
+        }
+        if (!seen.has(trimmedPid)) {
+          seen.add(trimmedPid);
+          uniquePhotoIds.push(trimmedPid);
+        }
+      }
+
+      if (hasInvalidPhotoId) {
+        errors.push('Each photoId must be a valid uploaded photo ID.');
+      } else {
+        sanitized.photoIds = uniquePhotoIds;
+      }
+    }
+  }
+
+  if (body.tags !== undefined) {
+    if (!Array.isArray(body.tags) || body.tags.length > 20) {
+      errors.push('tags must be an array of at most 20 string tags.');
+    } else {
+      const seenTags = new Set();
+      const cleanedTags = [];
+      for (const rawTag of body.tags) {
+        if (typeof rawTag !== 'string') {
+          errors.push('Each tag must be a string.');
+          break;
+        }
+        const trimmedTag = sanitizeText(rawTag, 40);
+        if (trimmedTag && !seenTags.has(trimmedTag.toLowerCase())) {
+          seenTags.add(trimmedTag.toLowerCase());
+          cleanedTags.push(trimmedTag);
+        }
+      }
+      sanitized.tags = cleanedTags;
+    }
+  }
+
+  if (!isUpdate && body.legacyLocalId !== undefined && body.legacyLocalId !== null && body.legacyLocalId !== '') {
+    if (typeof body.legacyLocalId !== 'string') {
+      errors.push('legacyLocalId must be a string.');
+    } else {
+      const trimmedLegacyId = sanitizeText(body.legacyLocalId, 120);
+      if (trimmedLegacyId) {
+        sanitized.legacyLocalId = trimmedLegacyId;
+      }
+    }
+  }
+
+  if (!isUpdate && body.clientRequestId !== undefined && body.clientRequestId !== null && body.clientRequestId !== '') {
+    if (typeof body.clientRequestId !== 'string') {
+      errors.push('clientRequestId must be a string.');
+    } else {
+      const trimmedClientReqId = sanitizeText(body.clientRequestId, 120);
+      if (trimmedClientReqId) {
+        sanitized.clientRequestId = trimmedClientReqId;
+      }
     }
   }
 

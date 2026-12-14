@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { AppError } from '../utils/appError.js';
+import { isTokenRevoked } from '../services/tokenRevocationService.js';
 
 export const AUTH_COOKIE_NAME = 'travelmap_token';
 export const CSRF_COOKIE_NAME = 'travelmap_csrf';
@@ -26,7 +27,7 @@ export const getJwtConfig = () => {
   return { secret, expiresIn };
 };
 
-const extractTokenFromRequest = (req) => {
+export const extractTokenFromRequest = (req) => {
   const authHeader = req.get('authorization') || req.headers?.authorization || '';
   if (typeof authHeader === 'string' && authHeader.trim()) {
     const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
@@ -44,6 +45,21 @@ const extractTokenFromRequest = (req) => {
   return { token: null, source: null, malformedHeader: false };
 };
 
+export const verifyJwtAndRevocation = async (token) => {
+  const { secret } = getJwtConfig();
+  const decoded = jwt.verify(token, secret, { algorithms: ['HS256'] });
+
+  if (!decoded || typeof decoded !== 'object' || !decoded.sub || !mongoose.Types.ObjectId.isValid(decoded.sub)) {
+    throw new AppError('Invalid authentication token.', 401, 'INVALID_TOKEN');
+  }
+
+  if (decoded.jti && (await isTokenRevoked(decoded.jti))) {
+    throw new AppError('Session has been logged out. Please log in again.', 401, 'TOKEN_REVOKED');
+  }
+
+  return decoded;
+};
+
 export const tokensMatchTimingSafe = (a, b) => {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) {
     return false;
@@ -56,7 +72,7 @@ export const tokensMatchTimingSafe = (a, b) => {
   return crypto.timingSafeEqual(bufA, bufB);
 };
 
-export const requireAuth = (req, _res, next) => {
+export const requireAuth = async (req, _res, next) => {
   try {
     const { token, source, malformedHeader } = extractTokenFromRequest(req);
 
@@ -70,13 +86,7 @@ export const requireAuth = (req, _res, next) => {
       return;
     }
 
-    const { secret } = getJwtConfig();
-    const decoded = jwt.verify(token, secret, { algorithms: ['HS256'] });
-
-    if (!decoded || typeof decoded !== 'object' || !decoded.sub || !mongoose.Types.ObjectId.isValid(decoded.sub)) {
-      next(new AppError('Invalid authentication token.', 401, 'INVALID_TOKEN'));
-      return;
-    }
+    const decoded = await verifyJwtAndRevocation(token);
 
     req.userId = String(decoded.sub);
     const decodedName =
@@ -92,6 +102,8 @@ export const requireAuth = (req, _res, next) => {
       name: decodedName,
     };
     req.authSource = source;
+    req.authJti = typeof decoded.jti === 'string' ? decoded.jti : null;
+    req.authExp = typeof decoded.exp === 'number' ? decoded.exp : null;
     next();
   } catch (error) {
     if (error instanceof AppError) {

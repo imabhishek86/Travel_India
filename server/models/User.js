@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
+import { isValidSafeImageUrl } from '../utils/securityValidation.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const BCRYPT_SALT_ROUNDS = 12;
@@ -41,6 +42,10 @@ const userSchema = new mongoose.Schema(
       trim: true,
       maxlength: [500, 'Profile image URL must not exceed 500 characters'],
       default: '',
+      validate: {
+        validator: (value) => value === '' || isValidSafeImageUrl(value),
+        message: 'profileImage must be a valid http(s) URL or single-slash relative path.',
+      },
     },
   },
   {

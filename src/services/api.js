@@ -106,8 +106,11 @@ export const apiRequest = async (endpoint, options = {}) => {
     if (error && error.name === 'AbortError') {
       throw new ApiError('Request was cancelled or timed out.', 408, 'REQUEST_ABORTED');
     }
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
     throw new ApiError(
-      'Unable to connect to the TravelMap India backend server.',
+      isOffline
+        ? 'You appear to be offline. Reconnect to sync your cloud memories.'
+        : 'Unable to connect to the TravelMap India backend server.',
       0,
       'NETWORK_ERROR'
     );
@@ -180,10 +183,16 @@ export const authApi = {
   },
 };
 
-export const sendAssistantChat = ({ message, memoryContext = [], signal } = {}) =>
+export const getAssistantStatus = (signal) =>
+  apiRequest('/api/assistant/status', { signal });
+
+export const sendAssistantChat = ({ message, memoryIds, signal } = {}) =>
   apiRequest('/api/assistant/chat', {
     method: 'POST',
-    body: { message, memoryContext },
+    body: {
+      message,
+      ...(Array.isArray(memoryIds) && memoryIds.length > 0 ? { memoryIds } : {}),
+    },
     signal,
   });
 

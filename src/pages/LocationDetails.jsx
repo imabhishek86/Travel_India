@@ -1,15 +1,14 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import AddMemoryModal from '../components/AddMemoryModal';
 import EmptyState from '../components/ui/EmptyState';
 import StatusBanner from '../components/ui/StatusBanner';
 import { PrimaryButton, SecondaryButton } from '../components/ui/Buttons';
-import { getMemoriesByLocation, deleteMemory, resolveLocationId } from '../utils/memoryStorage';
+import { doesMemoryMatchLocation, resolveLocationId } from '../utils/memoryStorage';
 import {
-  getMemoryImagesMap,
-  deleteMemoryImages,
-  revokeImageUrls,
-} from '../utils/memoryImageStorage';
+  useMemoriesWithPhotos,
+  formatMemoryDate,
+} from '../hooks/useMemoriesWithPhotos';
 import tajMahalImg from '../assets/taj-mahal.jpg';
 import keralaImg from '../assets/kerala-backwaters.jpg';
 import himalayasImg from '../assets/himalayas-dusk.jpg';
@@ -21,17 +20,6 @@ import {
   CARD_CLASS,
   CONTAINER_NARROW_CLASS,
 } from '../styles/designTokens';
-
-const formatMemoryDate = (visitDate) => {
-  if (!visitDate) return 'Date not recorded';
-  const parsed = new Date(`${visitDate}T00:00:00`);
-  if (Number.isNaN(parsed.getTime())) return visitDate;
-  return parsed.toLocaleDateString('en-IN', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
-};
 
 const pickFallbackHeroImage = (locationState) => {
   const text = `${locationState?.name || ''} ${locationState?.stateName || ''}`.toLowerCase();
@@ -50,45 +38,32 @@ const pickFallbackHeroImage = (locationState) => {
 const LocationDetailsContent = ({ locationState }) => {
   const navigate = useNavigate();
 
-  const [memories, setMemories] = useState(() => getMemoriesByLocation(locationState));
-  const [photoUrls, setPhotoUrls] = useState({});
+  const {
+    memories: allMemories,
+    photoUrls,
+    isLoadingMemories,
+    memoriesError,
+    clearMemoriesError,
+    refreshMemories,
+    deleteMemoryWithImages,
+  } = useMemoriesWithPhotos();
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingMemory, setEditingMemory] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [deletingMemoryId, setDeletingMemoryId] = useState(null);
   const [statusMessage, setStatusMessage] = useState('');
-  const activeUrlsRef = useRef({});
+  const [statusVariant, setStatusVariant] = useState('success');
 
-  useEffect(() => {
-    let isCancelled = false;
-    const allPhotoIds = memories.flatMap((memory) =>
-      Array.isArray(memory.photoIds) ? memory.photoIds : []
-    );
-
-    const loadImages = async () => {
-      const nextUrlMap = await getMemoryImagesMap(allPhotoIds);
-      if (isCancelled) {
-        revokeImageUrls(nextUrlMap);
-        return;
-      }
-
-      revokeImageUrls(activeUrlsRef.current);
-      activeUrlsRef.current = nextUrlMap;
-      setPhotoUrls(nextUrlMap);
-    };
-
-    loadImages();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [memories]);
-
-  useEffect(() => {
-    return () => {
-      revokeImageUrls(activeUrlsRef.current);
-      activeUrlsRef.current = {};
-    };
-  }, []);
+  const memories = useMemo(() => {
+    return allMemories
+      .filter((memory) => doesMemoryMatchLocation(memory, locationState))
+      .sort((a, b) => {
+        const dateCompare = (b.visitDate || '').localeCompare(a.visitDate || '');
+        if (dateCompare !== 0) return dateCompare;
+        return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+      });
+  }, [allMemories, locationState]);
 
   const heroImageSrc = useMemo(() => {
     for (const memory of memories) {
@@ -129,9 +104,10 @@ const LocationDetailsContent = ({ locationState }) => {
   };
 
   const handleMemorySaved = (_savedMemory, mode) => {
-    setMemories(getMemoriesByLocation(locationState));
+    refreshMemories();
     setIsModalOpen(false);
     setEditingMemory(null);
+    setStatusVariant('success');
     setStatusMessage(
       mode === 'edit'
         ? 'Memory updated successfully!'
@@ -140,14 +116,22 @@ const LocationDetailsContent = ({ locationState }) => {
   };
 
   const handleConfirmDelete = async (memory) => {
-    const photoIdsToDelete = Array.isArray(memory.photoIds) ? memory.photoIds : [];
-    deleteMemory(memory.id);
-    if (photoIdsToDelete.length > 0) {
-      await deleteMemoryImages(photoIdsToDelete);
+    if (deletingMemoryId) return;
+    setDeletingMemoryId(memory.id);
+    try {
+      await deleteMemoryWithImages(memory);
+      setConfirmDeleteId(null);
+      setStatusVariant('success');
+      setStatusMessage('Memory deleted.');
+    } catch (error) {
+      setConfirmDeleteId(null);
+      setStatusVariant('error');
+      setStatusMessage(
+        error?.message || 'Unable to delete this memory right now. Please sign in and try again.'
+      );
+    } finally {
+      setDeletingMemoryId(null);
     }
-    setConfirmDeleteId(null);
-    setMemories(getMemoriesByLocation(locationState));
-    setStatusMessage('Memory deleted.');
   };
 
   const { lat, lng, name, stateName, lastVisited, description } = locationState;
@@ -279,10 +263,23 @@ const LocationDetailsContent = ({ locationState }) => {
 
             <StatusBanner
               message={statusMessage}
+              variant={statusVariant}
               onDismiss={() => setStatusMessage('')}
             />
 
-            {memories.length === 0 ? (
+            <StatusBanner
+              message={memoriesError}
+              variant="error"
+              actionLabel="Retry Sync"
+              onAction={refreshMemories}
+              onDismiss={clearMemoriesError}
+            />
+
+            {isLoadingMemories && memories.length === 0 ? (
+              <div className={`${CARD_CLASS} p-8 text-center text-sm text-stone-500`}>
+                Loading your saved memories...
+              </div>
+            ) : memories.length === 0 ? (
               <EmptyState
                 icon={
                   <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}>
@@ -388,10 +385,11 @@ const LocationDetailsContent = ({ locationState }) => {
                             </SecondaryButton>
                             <button
                               type="button"
+                              disabled={deletingMemoryId === memory.id}
                               onClick={() => handleConfirmDelete(memory)}
-                              className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white bg-red-600 hover:bg-red-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2"
+                              className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2"
                             >
-                              Confirm Delete
+                              {deletingMemoryId === memory.id ? 'Deleting...' : 'Confirm Delete'}
                             </button>
                           </div>
                         </div>

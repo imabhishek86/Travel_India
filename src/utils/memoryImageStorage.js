@@ -69,6 +69,60 @@ export const saveMemoryImages = async (files = []) => {
   }
 };
 
+export const getMemoryImageRecords = async (photoIds = []) => {
+  const uniqueIds = Array.from(
+    new Set(photoIds.filter((id) => typeof id === 'string' && id.trim()))
+  );
+  if (uniqueIds.length === 0) {
+    return {};
+  }
+
+  let db;
+  try {
+    db = await openDatabase();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const recordMap = {};
+      let pending = uniqueIds.length;
+
+      uniqueIds.forEach((photoId) => {
+        const req = store.get(photoId);
+        req.onsuccess = () => {
+          const record = req.result;
+          if (record && record.blob) {
+            recordMap[photoId] = {
+              id: photoId,
+              blob: record.blob,
+              name: record.name || `${photoId}.jpg`,
+              type: record.type || record.blob.type || 'image/jpeg',
+              size: Number(record.size) || Number(record.blob.size) || 0,
+              createdAt: record.createdAt || '',
+            };
+          }
+          pending -= 1;
+          if (pending === 0) {
+            resolve(recordMap);
+          }
+        };
+        req.onerror = () => {
+          pending -= 1;
+          if (pending === 0) {
+            resolve(recordMap);
+          }
+        };
+      });
+
+      tx.onerror = () => reject(tx.error || new Error('Failed to read image records from IndexedDB.'));
+    });
+  } catch (error) {
+    console.error('Error loading memory image records from IndexedDB:', error);
+    return {};
+  } finally {
+    if (db) db.close();
+  }
+};
+
 export const getMemoryImagesMap = async (photoIds = []) => {
   const uniqueIds = Array.from(
     new Set(photoIds.filter((id) => typeof id === 'string' && id.trim()))

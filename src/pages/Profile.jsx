@@ -7,6 +7,8 @@ import { useAuth } from '../hooks/useAuth';
 import { useMemoriesWithPhotos } from '../hooks/useMemoriesWithPhotos';
 import { DEFAULT_DEMO_LOCATIONS } from '../data/locations';
 import { isSubscriptionActive } from '../utils/subscription';
+import LegacyMigrationModal from '../components/LegacyMigrationModal';
+import StatusBanner from '../components/ui/StatusBanner';
 import {
   BADGE_ACCENT_CLASS,
   BADGE_NEUTRAL_CLASS,
@@ -43,8 +45,18 @@ const getPlacesCount = () => {
 const Profile = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const { memories, photoUrls } = useMemoriesWithPhotos();
+  const { memories, cloudMemories, localMemories, photoUrls, refreshMemories } =
+    useMemoriesWithPhotos();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [isMigrationModalOpen, setIsMigrationModalOpen] = useState(false);
+  const [migrationBanner, setMigrationBanner] = useState('');
+
+  const unmigratedLocalCount = useMemo(() => {
+    const migratedIds = new Set(
+      cloudMemories.map((m) => m.legacyLocalId).filter(Boolean)
+    );
+    return localMemories.filter((m) => !migratedIds.has(m.id)).length;
+  }, [cloudMemories, localMemories]);
 
   const isPlusActive = isSubscriptionActive();
   const placesCount = useMemo(() => getPlacesCount(), []);
@@ -194,6 +206,37 @@ const Profile = () => {
         />
       </section>
 
+      {/* Legacy Local-to-Cloud Backup & Migration */}
+      <section className={`${CARD_CLASS} p-6 sm:p-7 space-y-4`}>
+        <StatusBanner
+          message={migrationBanner}
+          onDismiss={() => setMigrationBanner('')}
+        />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <span className={BADGE_ACCENT_CLASS}>Cloud Backup &amp; Migration</span>
+            <h2 className="text-lg sm:text-xl font-bold font-serif text-[#292521] tracking-tight pt-1">
+              Legacy Browser Memories
+            </h2>
+            <p className="text-xs sm:text-sm text-stone-600">
+              {localMemories.length === 0
+                ? 'No legacy browser memories detected in localStorage.'
+                : unmigratedLocalCount > 0
+                  ? `${unmigratedLocalCount} local ${unmigratedLocalCount === 1 ? 'memory' : 'memories'} found in this browser. Preview and copy them safely to MongoDB and Cloudinary.`
+                  : 'All local browser memories are already backed up in MongoDB.'}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsMigrationModalOpen(true)}
+            className={`${BTN_SECONDARY_CLASS} shrink-0`}
+          >
+            Preview &amp; Migrate
+          </button>
+        </div>
+      </section>
+
       {/* Quick Journal Shortcuts */}
       <section className={`${CARD_CLASS} p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
         <div className="space-y-1">
@@ -213,6 +256,20 @@ const Profile = () => {
           </Link>
         </div>
       </section>
+
+      {isMigrationModalOpen && (
+        <LegacyMigrationModal
+          onClose={() => setIsMigrationModalOpen(false)}
+          onMigrationComplete={(result) => {
+            refreshMemories();
+            if (result && result.migratedCount > 0) {
+              setMigrationBanner(
+                `Safely migrated ${result.migratedCount} ${result.migratedCount === 1 ? 'memory' : 'memories'} to MongoDB. Local copies remain preserved.`
+              );
+            }
+          }}
+        />
+      )}
     </main>
   );
 };

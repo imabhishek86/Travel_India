@@ -22,6 +22,7 @@ process.env.CLOUDINARY_API_SECRET = '';
 const { default: app } = await import('../server.js');
 const { connectDatabase } = await import('../config/db.js');
 const { default: Photo } = await import('../models/Photo.js');
+const { default: Memory } = await import('../models/Memory.js');
 const { setCloudinaryServiceAdapter } = await import('../services/cloudinaryService.js');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -490,5 +491,41 @@ describe('TravelMap India Cloudinary Upload Integration (Step 11.9)', () => {
     assert.equal(deleteBody.data.publicId, uploadedPhoto.publicId);
     assert.deepEqual(destroyedPublicIds, [uploadedPhoto.publicId]);
     assert.equal(await Photo.findById(uploadedPhoto.id), null);
+  });
+
+  it('rejects attaching uploaded photos to another user memoryId (403)', async () => {
+    let uploadCalled = false;
+    setCloudinaryServiceAdapter({
+      uploadBuffer: async () => {
+        uploadCalled = true;
+        return {};
+      },
+    });
+
+    const primaryMemory = await Memory.create({
+      userId: primaryUser.userId,
+      locationId: 'jaipur',
+      locationName: 'Jaipur',
+      title: 'Amber Fort Dawn',
+      description: 'Early morning walk.',
+      visitDate: '2026-10-12',
+    });
+
+    const form = new FormData();
+    form.append('memoryId', String(primaryMemory._id));
+    form.append('images', new Blob([JPEG_SAMPLE], { type: 'image/jpeg' }), 'hijack.jpg');
+
+    const res = await fetch(`${baseUrl}/api/uploads/images`, {
+      method: 'POST',
+      headers: {
+        Cookie: secondaryUser.cookieHeader,
+        'X-CSRF-Token': secondaryUser.csrfToken,
+      },
+      body: form,
+    });
+
+    assert.equal(res.status, 403);
+    assert.equal((await res.json()).error.code, 'FORBIDDEN');
+    assert.equal(uploadCalled, false);
   });
 });

@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { AuthContext } from './authContextInstance';
 import { authApi, setInMemoryCsrfToken } from '../services/api';
+import { clearCloudMemories } from '../utils/cloudMemoryStore';
+import { clearMigrationCheckpoints } from '../utils/legacyMigration';
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
@@ -10,12 +12,18 @@ export const AuthProvider = ({ children }) => {
     try {
       const response = await authApi.me(signal);
       const authenticatedUser = response?.data?.user || null;
+      if (!authenticatedUser) {
+        clearCloudMemories();
+        clearMigrationCheckpoints();
+      }
       setUser(authenticatedUser);
       return authenticatedUser;
     } catch (error) {
       if (error && error.code === 'REQUEST_ABORTED') {
         return null;
       }
+      clearCloudMemories();
+      clearMigrationCheckpoints();
       setUser(null);
       return null;
     } finally {
@@ -45,6 +53,8 @@ export const AuthProvider = ({ children }) => {
 
     const handleAuthExpired = () => {
       setInMemoryCsrfToken('');
+      clearCloudMemories();
+      clearMigrationCheckpoints();
       setUser(null);
     };
 
@@ -58,6 +68,8 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const register = useCallback(async ({ fullName, name, email, password, confirmPassword, profileImage }) => {
+    clearCloudMemories();
+    clearMigrationCheckpoints();
     const response = await authApi.register({
       fullName,
       name,
@@ -72,6 +84,8 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const login = useCallback(async ({ email, password }) => {
+    clearCloudMemories();
+    clearMigrationCheckpoints();
     const response = await authApi.login({ email, password });
     const loggedInUser = response?.data?.user || null;
     setUser(loggedInUser);
@@ -85,6 +99,8 @@ export const AuthProvider = ({ children }) => {
       // Clear client session state even if backend is temporarily unreachable
       setInMemoryCsrfToken('');
     } finally {
+      clearCloudMemories();
+      clearMigrationCheckpoints();
       setUser(null);
     }
   }, []);

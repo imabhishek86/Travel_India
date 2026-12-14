@@ -1,9 +1,11 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import PageHeader from '../components/ui/PageHeader';
 import StatusBanner from '../components/ui/StatusBanner';
 import AddMemoryModal from '../components/AddMemoryModal';
 import MemoryDetailsModal from '../components/MemoryDetailsModal';
-import { processMemoryQuery } from '../utils/memoryAssistant';
+import { useAuth } from '../hooks/useAuth';
+import { checkBackendHealth, getAssistantStatus, sendAssistantChat } from '../services/api';
 import {
   useMemoriesWithPhotos,
   formatMemoryDate,
@@ -11,6 +13,7 @@ import {
 import {
   BADGE_ACCENT_CLASS,
   BADGE_NEUTRAL_CLASS,
+  BADGE_SUCCESS_CLASS,
   BTN_PRIMARY_CLASS,
   BTN_SECONDARY_CLASS,
   CARD_CLASS,
@@ -22,24 +25,45 @@ import {
 const WELCOME_MESSAGE = {
   id: 'welcome-msg',
   sender: 'assistant',
-  text: 'Namaste! I am your TravelMap India Demo Assistant. Ask me about your saved travel memories, photo counts, recent trips, or destinations across India.',
+  text: 'Namaste! I am your TravelMap India Memory Assistant. Ask me about places you have visited in your MongoDB journal, visit dates, photo highlights, or summaries of your journeys.',
   memoryIds: [],
 };
 
 const MemoryAssistant = () => {
-  const { memories, photoUrls, refreshMemories, deleteMemoryWithImages } =
-    useMemoriesWithPhotos();
+  const { user, isAuthenticated, isLoading: isAuthLoading } = useAuth();
+  const userId = user?.id || '';
+
+  const {
+    memories,
+    cloudMemories,
+    photoUrls,
+    isLoadingMemories,
+    memoriesError,
+    clearMemoriesError,
+    refreshMemories,
+    deleteMemoryWithImages,
+  } = useMemoriesWithPhotos();
 
   const [messages, setMessages] = useState([WELCOME_MESSAGE]);
   const [inputValue, setInputValue] = useState('');
   const [isResponding, setIsResponding] = useState(false);
+  const [chatError, setChatError] = useState('');
+  const [retryQuery, setRetryQuery] = useState('');
+  const [authNeeded, setAuthNeeded] = useState(false);
+  const [aiStatus, setAiStatus] = useState({
+    checked: false,
+    configured: false,
+    model: null,
+  });
+
   const [selectedMemory, setSelectedMemory] = useState(null);
   const [editingMemory, setEditingMemory] = useState(null);
   const [statusMessage, setStatusMessage] = useState('');
 
-  const responseTimerRef = useRef(null);
+  const chatAbortRef = useRef(null);
   const messagesEndRef = useRef(null);
   const msgCounterRef = useRef(1);
+  const prevUserIdRef = useRef(userId);
 
   const memoriesById = useMemo(() => {
     const map = new Map();
@@ -49,40 +73,83 @@ const MemoryAssistant = () => {
     return map;
   }, [memories]);
 
-  const totalPhotosCount = useMemo(() => {
+  const totalCloudPhotosCount = useMemo(() => {
     const uniqueIds = new Set();
-    memories.forEach((memory) => {
+    cloudMemories.forEach((memory) => {
       if (!Array.isArray(memory.photoIds)) return;
       memory.photoIds.forEach((pid) => {
-        if (typeof pid === 'string' && photoUrls[pid]) {
-          uniqueIds.add(pid);
+        if (typeof pid === 'string' && pid.trim()) {
+          uniqueIds.add(pid.trim());
         }
       });
     });
     return uniqueIds.size;
-  }, [memories, photoUrls]);
+  }, [cloudMemories]);
 
   const suggestedQuestions = useMemo(() => {
+    const source = cloudMemories.length > 0 ? cloudMemories : memories;
     const firstLocation =
-      memories.length > 0 && memories[0].locationName
-        ? memories[0].locationName.split(',')[0].trim()
-        : 'Mumbai';
+      source.length > 0 && source[0].locationName
+        ? source[0].locationName.split(',')[0].trim()
+        : 'Naini';
 
     return [
-      'Where did I travel most frequently?',
+      'Which places have I visited?',
+      `When did I visit ${firstLocation}?`,
+      'Summarize my travel memories.',
+      'Which locations have I saved the most memories for?',
+      'Describe my travel experiences based on my saved memories.',
       'Show my latest travel memories.',
-      'How many memories did I save?',
-      'Which places did I visit in 2026?',
-      `Show memories from ${firstLocation}`,
-      'How many photos have I uploaded?',
     ];
-  }, [memories]);
+  }, [cloudMemories, memories]);
+
+  // Clear conversation safely when switching accounts or logging out
+  useEffect(() => {
+    if (prevUserIdRef.current !== userId) {
+      prevUserIdRef.current = userId;
+      if (chatAbortRef.current) {
+        chatAbortRef.current.abort();
+        chatAbortRef.current = null;
+      }
+      Promise.resolve().then(() => {
+        setIsResponding(false);
+        setMessages([WELCOME_MESSAGE]);
+        setChatError('');
+        setRetryQuery('');
+        setAuthNeeded(false);
+      });
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    if (isAuthLoading) return undefined;
+
+    const controller = new AbortController();
+    const loadStatus = isAuthenticated
+      ? getAssistantStatus(controller.signal).then((res) => res?.data)
+      : checkBackendHealth(controller.signal).then((res) => res?.ai);
+
+    loadStatus
+      .then((aiInfo) => {
+        setAiStatus({
+          checked: true,
+          configured: Boolean(aiInfo?.configured),
+          model: aiInfo?.model || null,
+        });
+      })
+      .catch((error) => {
+        if (error && error.code === 'REQUEST_ABORTED') return;
+        setAiStatus({ checked: true, configured: false, model: null });
+      });
+
+    return () => controller.abort();
+  }, [isAuthLoading, isAuthenticated, userId]);
 
   useEffect(() => {
     return () => {
-      if (responseTimerRef.current) {
-        clearTimeout(responseTimerRef.current);
-        responseTimerRef.current = null;
+      if (chatAbortRef.current) {
+        chatAbortRef.current.abort();
+        chatAbortRef.current = null;
       }
     };
   }, []);
@@ -93,34 +160,52 @@ const MemoryAssistant = () => {
     }
   }, [messages, isResponding]);
 
-  const submitQuery = (rawText) => {
+  const submitQuery = async (rawText, { skipUserBubble = false } = {}) => {
     const trimmed = typeof rawText === 'string' ? rawText.trim() : '';
     if (!trimmed || isResponding) {
       return;
     }
 
-    const userMsgId = `user-${msgCounterRef.current}`;
-    msgCounterRef.current += 1;
-
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: userMsgId,
-        sender: 'user',
-        text: trimmed,
-        memoryIds: [],
-      },
-    ]);
-    setInputValue('');
-    setIsResponding(true);
-
-    if (responseTimerRef.current) {
-      clearTimeout(responseTimerRef.current);
+    if (!isAuthenticated) {
+      setAuthNeeded(true);
+      setChatError('Please sign in to query your saved MongoDB memories with the Memory Assistant.');
+      setRetryQuery(trimmed);
+      return;
     }
 
-    responseTimerRef.current = setTimeout(() => {
-      responseTimerRef.current = null;
-      const result = processMemoryQuery(trimmed, memories, photoUrls);
+    if (!skipUserBubble) {
+      const userMsgId = `user-${msgCounterRef.current}`;
+      msgCounterRef.current += 1;
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: userMsgId,
+          sender: 'user',
+          text: trimmed,
+          memoryIds: [],
+        },
+      ]);
+      setInputValue('');
+    }
+
+    setChatError('');
+    setRetryQuery('');
+    setAuthNeeded(false);
+    setIsResponding(true);
+
+    if (chatAbortRef.current) {
+      chatAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
+
+    try {
+      const response = await sendAssistantChat({
+        message: trimmed,
+        signal: controller.signal,
+      });
+
+      const payload = response?.data || {};
       const assistantMsgId = `assistant-${msgCounterRef.current}`;
       msgCounterRef.current += 1;
 
@@ -129,14 +214,30 @@ const MemoryAssistant = () => {
         {
           id: assistantMsgId,
           sender: 'assistant',
-          text: result.reply,
-          memoryIds: Array.isArray(result.memories)
-            ? result.memories.map((m) => m.id)
+          text: payload.reply || 'I could not generate a response from your memories.',
+          memoryIds: Array.isArray(payload.referencedMemoryIds)
+            ? payload.referencedMemoryIds
             : [],
         },
       ]);
+    } catch (error) {
+      if (error && error.code === 'REQUEST_ABORTED') {
+        return;
+      }
+
+      if (error && error.status === 401) {
+        setAuthNeeded(true);
+        setChatError(error.message || 'Your session has expired. Sign in again to continue.');
+      } else {
+        setChatError(error?.message || 'Unable to reach the Memory Assistant service.');
+      }
+      setRetryQuery(trimmed);
+    } finally {
+      if (chatAbortRef.current === controller) {
+        chatAbortRef.current = null;
+      }
       setIsResponding(false);
-    }, 320);
+    }
   };
 
   const handleFormSubmit = (event) => {
@@ -145,11 +246,14 @@ const MemoryAssistant = () => {
   };
 
   const handleClearConversation = () => {
-    if (responseTimerRef.current) {
-      clearTimeout(responseTimerRef.current);
-      responseTimerRef.current = null;
+    if (chatAbortRef.current) {
+      chatAbortRef.current.abort();
+      chatAbortRef.current = null;
     }
     setIsResponding(false);
+    setChatError('');
+    setRetryQuery('');
+    setAuthNeeded(false);
     setMessages([WELCOME_MESSAGE]);
     setInputValue('');
   };
@@ -167,14 +271,26 @@ const MemoryAssistant = () => {
     setStatusMessage('Memory deleted.');
   };
 
+  const statusBadge = !isAuthenticated ? (
+    <span className={BADGE_NEUTRAL_CLASS}>Sign In Required</span>
+  ) : !aiStatus.checked ? (
+    <span className={BADGE_NEUTRAL_CLASS}>Checking AI...</span>
+  ) : aiStatus.configured ? (
+    <span className={BADGE_SUCCESS_CLASS}>
+      AI Connected{aiStatus.model ? ` (${aiStatus.model})` : ''}
+    </span>
+  ) : (
+    <span className={BADGE_ACCENT_CLASS}>AI Provider Not Configured</span>
+  );
+
   return (
     <>
       <main className={`${CONTAINER_NARROW_CLASS} flex flex-col gap-5`}>
         <PageHeader
-          eyebrow="Journal Concierge"
-          badge={<span className={BADGE_ACCENT_CLASS}>Demo Assistant</span>}
+          eyebrow="MongoDB Journal Concierge"
+          badge={statusBadge}
           title="Travel Memory Assistant"
-          description="Query your personal travel journal, check photo counts, or surface trips from a specific city or year."
+          description="Ask questions grounded strictly in your authenticated MongoDB travel memories—dates, places, summaries, and saved photos."
           rightLinks={[
             { to: '/memories', label: 'Memories Gallery' },
             { to: '/memory-insights', label: 'Memory Insights' },
@@ -191,14 +307,18 @@ const MemoryAssistant = () => {
         >
           <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-white border border-[#E9E3D9] rounded-2xl px-4 py-3 text-xs text-stone-600 shadow-2xs">
             <p className="leading-relaxed">
-              Uses local rule-based matching on your saved browser memories and IndexedDB photos—no external AI API required.
+              {isAuthenticated
+                ? aiStatus.checked && !aiStatus.configured
+                  ? 'Backend AI credentials (AI_API_KEY) are not configured on the server yet. Responses will not be fabricated.'
+                  : 'Queries retrieve only your authenticated MongoDB memories on the server—never exposing credentials or other users’ data.'
+                : 'Sign in with your TravelMap India account to ask questions over your MongoDB cloud memories.'}
             </p>
             <div className="flex items-center gap-2 shrink-0">
               <span className={BADGE_NEUTRAL_CLASS}>
-                {memories.length} {memories.length === 1 ? 'memory' : 'memories'}
+                {cloudMemories.length} cloud {cloudMemories.length === 1 ? 'memory' : 'memories'}
               </span>
               <span className={BADGE_NEUTRAL_CLASS}>
-                {totalPhotosCount} {totalPhotosCount === 1 ? 'photo' : 'photos'}
+                {totalCloudPhotosCount} {totalCloudPhotosCount === 1 ? 'photo' : 'photos'}
               </span>
             </div>
           </div>
@@ -208,6 +328,39 @@ const MemoryAssistant = () => {
           message={statusMessage}
           onDismiss={() => setStatusMessage('')}
         />
+
+        <StatusBanner
+          message={memoriesError}
+          variant="error"
+          actionLabel="Retry Sync"
+          onAction={refreshMemories}
+          onDismiss={clearMemoriesError}
+        />
+
+        {!isAuthLoading && !isAuthenticated && (
+          <div className="bg-amber-50/90 border border-amber-200 rounded-2xl px-4 py-3.5 text-xs sm:text-sm text-amber-950 flex flex-wrap items-center justify-between gap-3">
+            <span>Sign in to query your saved MongoDB memories with the Memory Assistant.</span>
+            <Link to="/login" className={`${BTN_PRIMARY_CLASS} !py-2 !px-4 !text-xs`}>
+              Sign In →
+            </Link>
+          </div>
+        )}
+
+        {isAuthenticated && !isLoadingMemories && cloudMemories.length === 0 && (
+          <div className="bg-white border border-[#E9E3D9] rounded-2xl px-4 py-3.5 text-xs sm:text-sm text-stone-700 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+            <span>
+              Your MongoDB account has no saved cloud memories yet. Add one on the map or migrate your legacy browser memories in Profile.
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <Link to="/" className="text-xs font-semibold text-[#D93608] hover:underline">
+                Open Map
+              </Link>
+              <Link to="/profile" className="text-xs font-semibold text-[#292521] hover:underline">
+                Profile Migration →
+              </Link>
+            </div>
+          </div>
+        )}
 
         {/* Suggested Questions */}
         <section aria-label="Suggested questions" className="space-y-2.5">
@@ -352,7 +505,36 @@ const MemoryAssistant = () => {
                     <span className="w-1.5 h-1.5 rounded-full bg-[#D93608] animate-bounce [animation-delay:120ms]" />
                     <span className="w-1.5 h-1.5 rounded-full bg-[#D93608] animate-bounce [animation-delay:240ms]" />
                   </span>
-                  <span>Searching your saved memories...</span>
+                  <span>Retrieving your MongoDB memories...</span>
+                </div>
+              </div>
+            )}
+
+            {chatError && (
+              <div
+                role="alert"
+                className="bg-red-50 border border-red-200 rounded-2xl px-4 py-3 text-xs sm:text-sm text-red-900 flex flex-wrap items-center justify-between gap-3"
+              >
+                <span>{chatError}</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  {authNeeded ? (
+                    <Link
+                      to="/login"
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#D93608] hover:bg-[#B52800]"
+                    >
+                      Sign In →
+                    </Link>
+                  ) : (
+                    retryQuery && (
+                      <button
+                        type="button"
+                        onClick={() => submitQuery(retryQuery, { skipUserBubble: true })}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#D93608] hover:bg-[#B52800] cursor-pointer"
+                      >
+                        Retry
+                      </button>
+                    )
+                  )}
                 </div>
               </div>
             )}
@@ -371,9 +553,10 @@ const MemoryAssistant = () => {
             <input
               id="memory-assistant-input"
               type="text"
+              maxLength={1000}
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
-              placeholder="Ask about your travel memories, places, years, or photos..."
+              placeholder="Ask about your travel memories, places, dates, or photos..."
               disabled={isResponding}
               className={`${INPUT_CLASS} flex-1 min-w-0`}
             />

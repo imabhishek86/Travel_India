@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import Photo from '../models/Photo.js';
+import Memory from '../models/Memory.js';
 import { isDatabaseConnected } from '../config/db.js';
 import { AppError } from '../utils/appError.js';
 import {
@@ -34,6 +35,17 @@ export const uploadImages = async (req, res, next) => {
       mongoose.Types.ObjectId.isValid(req.body.memoryId.trim())
         ? req.body.memoryId.trim()
         : null;
+
+    if (optionalMemoryId) {
+      const targetMemory = await Memory.findById(optionalMemoryId).select('userId').lean();
+      if (targetMemory && String(targetMemory.userId) !== req.userId) {
+        throw new AppError(
+          'You do not have permission to attach images to this memory.',
+          403,
+          'FORBIDDEN'
+        );
+      }
+    }
 
     uploadedAssets = await uploadMemoryImagesToCloudinary({
       files,
@@ -94,10 +106,16 @@ export const deleteImageById = async (req, res, next) => {
 
     await Photo.deleteOne({ _id: photo._id, userId: req.userId });
 
+    const deletedPhotoId = String(photo._id);
+    await Memory.updateMany(
+      { userId: req.userId, photoIds: deletedPhotoId },
+      { $pull: { photoIds: deletedPhotoId } }
+    );
+
     res.status(200).json({
       ok: true,
       data: {
-        id: String(photo._id),
+        id: deletedPhotoId,
         publicId: photo.publicId,
       },
     });

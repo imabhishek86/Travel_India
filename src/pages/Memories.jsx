@@ -7,6 +7,8 @@ import EmptyState from '../components/ui/EmptyState';
 import StatusBanner from '../components/ui/StatusBanner';
 import AddMemoryModal from '../components/AddMemoryModal';
 import MemoryDetailsModal from '../components/MemoryDetailsModal';
+import LegacyMigrationModal from '../components/LegacyMigrationModal';
+import { useAuth } from '../hooks/useAuth';
 import {
   useMemoriesWithPhotos,
   formatMemoryDate,
@@ -31,16 +33,36 @@ const getSortableTime = (memory) => {
 const Memories = () => {
   const navigate = useNavigate();
 
-  const { memories, photoUrls, refreshMemories, deleteMemoryWithImages } =
-    useMemoriesWithPhotos();
+  const { isAuthenticated } = useAuth();
+  const {
+    memories,
+    cloudMemories,
+    localMemories,
+    photoUrls,
+    isLoadingMemories,
+    memoriesError,
+    clearMemoriesError,
+    refreshMemories,
+    deleteMemoryWithImages,
+  } = useMemoriesWithPhotos();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedLocation, setSelectedLocation] = useState('All');
   const [photosOnly, setPhotosOnly] = useState(false);
   const [sortOrder, setSortOrder] = useState('newest'); // 'newest' | 'oldest'
   const [selectedMemory, setSelectedMemory] = useState(null);
   const [editingMemory, setEditingMemory] = useState(null);
+  const [isMigrationOpen, setIsMigrationOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [statusMessage, setStatusMessage] = useState('');
+  const [statusVariant, setStatusVariant] = useState('success');
+
+  const unmigratedLocalCount = useMemo(() => {
+    if (!isAuthenticated) return 0;
+    const migratedIds = new Set(
+      cloudMemories.map((m) => m.legacyLocalId).filter(Boolean)
+    );
+    return localMemories.filter((m) => !migratedIds.has(m.id)).length;
+  }, [isAuthenticated, cloudMemories, localMemories]);
 
   const availableLocations = useMemo(() => {
     const names = new Set(
@@ -123,6 +145,7 @@ const Memories = () => {
     refreshMemories();
     setEditingMemory(null);
     setSelectedMemory(savedMemory || null);
+    setStatusVariant('success');
     setStatusMessage('Memory updated successfully!');
   };
 
@@ -130,7 +153,20 @@ const Memories = () => {
     await deleteMemoryWithImages(memory);
     setConfirmDeleteId(null);
     setSelectedMemory(null);
+    setStatusVariant('success');
     setStatusMessage('Memory deleted.');
+  };
+
+  const handleInlineDeleteMemory = async (memory) => {
+    try {
+      await handleDeleteMemory(memory);
+    } catch (error) {
+      setConfirmDeleteId(null);
+      setStatusVariant('error');
+      setStatusMessage(
+        error?.message || 'Unable to delete cloud photos for this memory. Please sign in and try again.'
+      );
+    }
   };
 
   return (
@@ -149,11 +185,44 @@ const Memories = () => {
 
         <StatusBanner
           message={statusMessage}
+          variant={statusVariant}
           onDismiss={() => setStatusMessage('')}
           className="mb-6"
         />
 
-        {memories.length === 0 ? (
+        <StatusBanner
+          message={memoriesError}
+          variant="error"
+          actionLabel="Retry Sync"
+          onAction={refreshMemories}
+          onDismiss={clearMemoriesError}
+          className="mb-6"
+        />
+
+        {unmigratedLocalCount > 0 && (
+          <div className="mb-6 bg-white border border-[#E9E3D9] rounded-2xl px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+            <div className="text-xs sm:text-sm text-stone-700">
+              <strong className="font-serif text-[#292521]">
+                {unmigratedLocalCount} local browser{' '}
+                {unmigratedLocalCount === 1 ? 'memory' : 'memories'}
+              </strong>{' '}
+              ready to inspect for safe backup to your MongoDB account and Cloudinary.
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsMigrationOpen(true)}
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-gradient-to-r from-[#E64A19] to-[#C92D00] hover:from-[#D93608] hover:to-[#B52800] cursor-pointer shrink-0"
+            >
+              Preview &amp; Migrate
+            </button>
+          </div>
+        )}
+
+        {isLoadingMemories && memories.length === 0 ? (
+          <div className="bg-white border border-[#E9E3D9] rounded-2xl p-10 text-center text-sm text-stone-500">
+            Loading your saved memories...
+          </div>
+        ) : memories.length === 0 ? (
           <EmptyState
             ariaLabel="Empty Memories Gallery"
             icon={
@@ -395,7 +464,7 @@ const Memories = () => {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleDeleteMemory(memory)}
+                                onClick={() => handleInlineDeleteMemory(memory)}
                                 className="px-2.5 py-1 rounded-lg text-xs font-semibold text-white bg-red-600 hover:bg-red-700 cursor-pointer"
                               >
                                 Confirm
@@ -476,6 +545,21 @@ const Memories = () => {
           existingPhotoUrls={photoUrls}
           onClose={() => setEditingMemory(null)}
           onMemorySaved={handleMemorySaved}
+        />
+      )}
+
+      {isMigrationOpen && (
+        <LegacyMigrationModal
+          onClose={() => setIsMigrationOpen(false)}
+          onMigrationComplete={(result) => {
+            refreshMemories();
+            if (result && result.migratedCount > 0) {
+              setStatusVariant('success');
+              setStatusMessage(
+                `Migrated ${result.migratedCount} ${result.migratedCount === 1 ? 'memory' : 'memories'} to MongoDB safely.`
+              );
+            }
+          }}
         />
       )}
     </>

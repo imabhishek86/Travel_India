@@ -56,8 +56,15 @@ const parseMemoryYearMonth = (visitDate) => {
 
 const MemoryTimeline = () => {
   const navigate = useNavigate();
-  const { memories, photoUrls, refreshMemories, deleteMemoryWithImages } =
-    useMemoriesWithPhotos();
+  const {
+    memories,
+    photoUrls,
+    isLoadingMemories,
+    memoriesError,
+    clearMemoriesError,
+    refreshMemories,
+    deleteMemoryWithImages,
+  } = useMemoriesWithPhotos();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedYear, setSelectedYear] = useState('All');
@@ -407,7 +414,20 @@ const MemoryTimeline = () => {
           className="mb-6"
         />
 
-        {memories.length === 0 ? (
+        <StatusBanner
+          message={memoriesError}
+          variant="error"
+          actionLabel="Retry Sync"
+          onAction={refreshMemories}
+          onDismiss={clearMemoriesError}
+          className="mb-6"
+        />
+
+        {isLoadingMemories && memories.length === 0 ? (
+          <div className="bg-white border border-[#E9E3D9] rounded-2xl p-10 text-center text-sm text-stone-500">
+            Loading your memory timeline...
+          </div>
+        ) : memories.length === 0 ? (
           <EmptyState
             ariaLabel="Empty Memories Timeline"
             icon={
