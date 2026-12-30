@@ -16,6 +16,7 @@ import {
   resolveMemoryStateName,
 } from '../utils/memoryStorage';
 import { useMemoriesWithPhotos, formatMemoryDate } from '../hooks/useMemoriesWithPhotos';
+import { getOptimizedPhotoUrl } from '../utils/memoryPhotoManager';
 import { isSafeMarkerImageUrl } from '../utils/urlSecurity';
 
 const CENTER_POSITION = [22.9734, 78.6569];
@@ -72,7 +73,8 @@ const createMemoryMarkerIcon = ({ thumbnailUrl, count, isSelected, locationName 
       : '';
 
   if (thumbnailUrl && isSafeMarkerImageUrl(thumbnailUrl)) {
-    const safeUrl = escapeHtml(thumbnailUrl);
+    const optimizedThumbUrl = getOptimizedPhotoUrl(thumbnailUrl, 'thumbnail');
+    const safeUrl = escapeHtml(optimizedThumbUrl);
     return L.divIcon({
       className: 'tm-custom-marker',
       iconSize: [48, 56],
@@ -107,6 +109,35 @@ const createMemoryMarkerIcon = ({ thumbnailUrl, count, isSelected, locationName 
     `,
   });
 };
+
+const MemoryMarkerItem = React.memo(({ group, thumbnailUrl, isSelected, onSelect }) => {
+  const icon = useMemo(
+    () =>
+      createMemoryMarkerIcon({
+        thumbnailUrl,
+        count: group.memories.length,
+        isSelected,
+        locationName: group.locationName,
+      }),
+    [thumbnailUrl, group.memories.length, isSelected, group.locationName]
+  );
+
+  const eventHandlers = useMemo(
+    () => ({
+      click: () => onSelect(group),
+    }),
+    [onSelect, group]
+  );
+
+  return (
+    <Marker
+      position={[group.lat, group.lng]}
+      icon={icon}
+      zIndexOffset={isSelected ? 1000 : 0}
+      eventHandlers={eventHandlers}
+    />
+  );
+});
 
 const fitMapToGroups = (map, groups, animate = true) => {
   if (!map) return;
@@ -620,8 +651,9 @@ const MemoryMap = () => {
           {previewPhotoUrl ? (
             <>
               <img
-                src={previewPhotoUrl}
+                src={getOptimizedPhotoUrl(previewPhotoUrl, 'card')}
                 alt={selectedMemory.title}
+                decoding="async"
                 className="w-full h-full object-cover"
               />
               <div
@@ -787,22 +819,13 @@ const MemoryMap = () => {
               : null;
             const isSelected = activePreview?.groupKey === group.key;
 
-            const customIcon = createMemoryMarkerIcon({
-              thumbnailUrl: firstThumbnail,
-              count: group.memories.length,
-              isSelected,
-              locationName: group.locationName,
-            });
-
             return (
-              <Marker
-                key={`${group.key}-${isSelected ? 'selected' : 'idle'}-${Boolean(firstThumbnail)}-${group.memories.length}`}
-                position={[group.lat, group.lng]}
-                icon={customIcon}
-                zIndexOffset={isSelected ? 1000 : 0}
-                eventHandlers={{
-                  click: () => handleSelectMarkerGroup(group),
-                }}
+              <MemoryMarkerItem
+                key={group.key}
+                group={group}
+                thumbnailUrl={firstThumbnail}
+                isSelected={isSelected}
+                onSelect={handleSelectMarkerGroup}
               />
             );
           })}
@@ -931,7 +954,13 @@ const MemoryMap = () => {
                       >
                         <div className="w-10 h-10 rounded-lg overflow-hidden bg-[#F3EFE6] border border-[#E9E3D9] shrink-0">
                           {thumb ? (
-                            <img src={thumb} alt="" className="w-full h-full object-cover" />
+                            <img
+                              src={getOptimizedPhotoUrl(thumb, 'thumbnail')}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              className="w-full h-full object-cover"
+                            />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center text-[#D93608]">
                               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -1140,7 +1169,13 @@ const MemoryMap = () => {
                       >
                         <div className="w-10 h-10 rounded-lg overflow-hidden bg-[#E9E3D9] shrink-0">
                           {thumb ? (
-                            <img src={thumb} alt="" className="w-full h-full object-cover" />
+                            <img
+                              src={getOptimizedPhotoUrl(thumb, 'thumbnail')}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              className="w-full h-full object-cover"
+                            />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center text-[#D93608] bg-white">
                               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
@@ -1253,7 +1288,13 @@ const MemoryMap = () => {
                       >
                         <div className="w-10 h-10 rounded-lg overflow-hidden bg-[#E9E3D9] shrink-0">
                           {thumb ? (
-                            <img src={thumb} alt="" className="w-full h-full object-cover" />
+                            <img
+                              src={getOptimizedPhotoUrl(thumb, 'thumbnail')}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              className="w-full h-full object-cover"
+                            />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center text-[#D93608] bg-white">
                               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
@@ -1370,7 +1411,13 @@ const MemoryMap = () => {
                       >
                         <div className="w-12 h-12 rounded-lg overflow-hidden bg-[#F3EFE6] shrink-0">
                           {thumb ? (
-                            <img src={thumb} alt="" className="w-full h-full object-cover" />
+                            <img
+                              src={getOptimizedPhotoUrl(thumb, 'thumbnail')}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              className="w-full h-full object-cover"
+                            />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center text-[#D93608]">
                               📍
@@ -1407,7 +1454,13 @@ const MemoryMap = () => {
                       >
                         <div className="w-12 h-12 rounded-lg overflow-hidden bg-[#F3EFE6] shrink-0">
                           {thumb ? (
-                            <img src={thumb} alt="" className="w-full h-full object-cover" />
+                            <img
+                              src={getOptimizedPhotoUrl(thumb, 'thumbnail')}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              className="w-full h-full object-cover"
+                            />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center text-[#D93608]">
                               📅

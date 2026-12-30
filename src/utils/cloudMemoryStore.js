@@ -1,6 +1,7 @@
 import { memoryApi } from '../services/api.js';
 
 export const CLOUD_MEMORIES_CHANGE_EVENT = 'travelmap-cloud-memories-changed';
+export const SYNC_BACKOFF_STEPS_MS = [5000, 15000, 30000, 60000];
 
 export const normalizeCloudMemoryRecord = (item) => {
   if (!item || typeof item !== 'object') return null;
@@ -67,6 +68,8 @@ export const createIsolatedCloudMemoryStore = (apiClient = memoryApi, { dispatch
     error: '',
     lastSyncedAt: null,
     lastSyncedMs: 0,
+    consecutiveFailures: 0,
+    nextRetryAtMs: 0,
     requestGeneration: 0,
     inFlightFetch: null,
     inFlightUserId: null,
@@ -129,6 +132,8 @@ export const createIsolatedCloudMemoryStore = (apiClient = memoryApi, { dispatch
     storeState.error = '';
     storeState.lastSyncedAt = null;
     storeState.lastSyncedMs = 0;
+    storeState.consecutiveFailures = 0;
+    storeState.nextRetryAtMs = 0;
     storeState.inFlightFetch = null;
     storeState.inFlightUserId = null;
     storeState.inFlightAbortController = null;
@@ -165,6 +170,8 @@ export const createIsolatedCloudMemoryStore = (apiClient = memoryApi, { dispatch
       storeState.error = '';
       storeState.lastSyncedAt = null;
       storeState.lastSyncedMs = 0;
+      storeState.consecutiveFailures = 0;
+      storeState.nextRetryAtMs = 0;
       storeState.inFlightFetch = null;
       storeState.inFlightUserId = null;
       storeState.inFlightAbortController = null;
@@ -206,6 +213,8 @@ export const createIsolatedCloudMemoryStore = (apiClient = memoryApi, { dispatch
         storeState.memories = list;
         storeState.hasLoadedOnce = true;
         storeState.error = '';
+        storeState.consecutiveFailures = 0;
+        storeState.nextRetryAtMs = 0;
         storeState.lastSyncedMs = Date.now();
         storeState.lastSyncedAt = new Date(storeState.lastSyncedMs).toISOString();
         return list;
@@ -218,6 +227,12 @@ export const createIsolatedCloudMemoryStore = (apiClient = memoryApi, { dispatch
           storeState.requestGeneration === generation &&
           storeState.ownerUserId === normalizedUserId
         ) {
+          storeState.consecutiveFailures += 1;
+          const stepIndex = Math.min(
+            storeState.consecutiveFailures - 1,
+            SYNC_BACKOFF_STEPS_MS.length - 1
+          );
+          storeState.nextRetryAtMs = Date.now() + SYNC_BACKOFF_STEPS_MS[stepIndex];
           storeState.error =
             error?.message || 'Unable to load your saved cloud memories right now.';
         }
@@ -244,7 +259,11 @@ export const createIsolatedCloudMemoryStore = (apiClient = memoryApi, { dispatch
     if (storeState.inFlightFetch && storeState.inFlightUserId === normalizedUserId) {
       return storeState.inFlightFetch;
     }
-    const elapsed = Date.now() - storeState.lastSyncedMs;
+    const now = Date.now();
+    if (storeState.consecutiveFailures > 0 && now < storeState.nextRetryAtMs) {
+      return storeState.memories;
+    }
+    const elapsed = now - storeState.lastSyncedMs;
     if (storeState.hasLoadedOnce && !storeState.error && elapsed < minIntervalMs) {
       return storeState.memories;
     }
@@ -274,6 +293,8 @@ export const createIsolatedCloudMemoryStore = (apiClient = memoryApi, { dispatch
     ];
     storeState.hasLoadedOnce = true;
     storeState.error = '';
+    storeState.consecutiveFailures = 0;
+    storeState.nextRetryAtMs = 0;
     storeState.lastSyncedMs = Date.now();
     storeState.lastSyncedAt = new Date(storeState.lastSyncedMs).toISOString();
     notifyChange();
@@ -295,6 +316,8 @@ export const createIsolatedCloudMemoryStore = (apiClient = memoryApi, { dispatch
         ? storeState.memories.map((item) => (item.id === updated.id ? updated : item))
         : [updated, ...storeState.memories];
       storeState.error = '';
+      storeState.consecutiveFailures = 0;
+      storeState.nextRetryAtMs = 0;
       storeState.lastSyncedMs = Date.now();
       storeState.lastSyncedAt = new Date(storeState.lastSyncedMs).toISOString();
       notifyChange();
@@ -310,6 +333,8 @@ export const createIsolatedCloudMemoryStore = (apiClient = memoryApi, { dispatch
     if (storeState.requestGeneration === generation && storeState.ownerUserId === targetOwnerId) {
       storeState.memories = storeState.memories.filter((item) => item.id !== memoryId);
       storeState.error = '';
+      storeState.consecutiveFailures = 0;
+      storeState.nextRetryAtMs = 0;
       storeState.lastSyncedMs = Date.now();
       storeState.lastSyncedAt = new Date(storeState.lastSyncedMs).toISOString();
       notifyChange();

@@ -8,12 +8,18 @@ const SearchLocation = ({ setSelectedLocation, setShowLocationCard, onLocationFo
   const [isSearching, setIsSearching] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const containerRef = useRef(null);
+  const searchAbortRef = useRef(null);
 
   useEffect(() => {
     if (containerRef.current) {
       L.DomEvent.disableClickPropagation(containerRef.current);
       L.DomEvent.disableScrollPropagation(containerRef.current);
     }
+    return () => {
+      if (searchAbortRef.current) {
+        searchAbortRef.current.abort();
+      }
+    };
   }, []);
 
   const handleSearch = async (e) => {
@@ -21,13 +27,22 @@ const SearchLocation = ({ setSelectedLocation, setShowLocationCard, onLocationFo
     const trimmedQuery = query.trim();
     if (!trimmedQuery) return;
 
+    if (searchAbortRef.current) {
+      searchAbortRef.current.abort();
+    }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    searchAbortRef.current = controller;
+
     setIsSearching(true);
     setErrorMsg('');
 
     try {
       const response = await fetch(
         `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=in&addressdetails=1&q=${encodeURIComponent(trimmedQuery)}`,
-        { headers: { 'User-Agent': 'TravelMapIndia/1.0' } }
+        {
+          signal: controller ? controller.signal : undefined,
+          headers: { 'User-Agent': 'TravelMapIndia/1.0' },
+        }
       );
 
       if (!response.ok) {
@@ -103,10 +118,16 @@ const SearchLocation = ({ setSelectedLocation, setShowLocationCard, onLocationFo
         setErrorMsg('Location not found. Try another city or place.');
       }
     } catch (err) {
+      if (err && err.name === 'AbortError') {
+        return;
+      }
       console.error('Search error:', err);
       setErrorMsg('Unable to search right now. Please try again.');
     } finally {
-      setIsSearching(false);
+      if (searchAbortRef.current === controller) {
+        searchAbortRef.current = null;
+        setIsSearching(false);
+      }
     }
   };
 

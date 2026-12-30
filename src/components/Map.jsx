@@ -21,6 +21,25 @@ let DefaultIcon = L.icon({
 
 L.Marker.prototype.options.icon = DefaultIcon;
 
+const REVERSE_GEOCODE_CACHE = new Map();
+const MAX_GEOCODE_CACHE_SIZE = 150;
+
+const toRoundedCoordKey = (lat, lng) => `${Number(lat).toFixed(4)},${Number(lng).toFixed(4)}`;
+
+const getCachedReverseGeocode = (key) => REVERSE_GEOCODE_CACHE.get(key) || null;
+
+const setCachedReverseGeocode = (key, value) => {
+  if (REVERSE_GEOCODE_CACHE.has(key)) {
+    REVERSE_GEOCODE_CACHE.delete(key);
+  } else if (REVERSE_GEOCODE_CACHE.size >= MAX_GEOCODE_CACHE_SIZE) {
+    const oldestKey = REVERSE_GEOCODE_CACHE.keys().next().value;
+    if (oldestKey !== undefined) {
+      REVERSE_GEOCODE_CACHE.delete(oldestKey);
+    }
+  }
+  REVERSE_GEOCODE_CACHE.set(key, value);
+};
+
 // Helper to determine whether two location records match
 const isSameLocation = (locA, locB) => {
   if (!locA || !locB) return false;
@@ -320,6 +339,7 @@ const MapInner = ({
   const [sortBy, setSortBy] = useState('name-asc');
 
   const hideTimerRef = useRef(null);
+  const reverseGeocodeAbortRef = useRef(null);
   const navigate = useNavigate();
 
   // Persist locations to localStorage
@@ -434,6 +454,29 @@ const MapInner = ({
       year: 'numeric'
     });
 
+    const coordKey = toRoundedCoordKey(coords.lat, coords.lng);
+    const cachedResult = getCachedReverseGeocode(coordKey);
+    if (cachedResult) {
+      const completedLoc = {
+        id: `loc-${Date.now()}`,
+        lat: coords.lat,
+        lng: coords.lng,
+        name: cachedResult.locationName,
+        stateName: cachedResult.state,
+        lastVisited: formattedDate,
+      };
+      setSelectedLocation(completedLoc);
+      saveLocationToDataset(completedLoc);
+      setShowLocationCard(true);
+      return;
+    }
+
+    if (reverseGeocodeAbortRef.current) {
+      reverseGeocodeAbortRef.current.abort();
+    }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    reverseGeocodeAbortRef.current = controller;
+
     const pendingLoc = {
       id: `loc-${Date.now()}`,
       lat: coords.lat,
@@ -447,11 +490,15 @@ const MapInner = ({
     setShowLocationCard(true);
 
     try {
-      const response = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${coords.lat}&lon=${coords.lng}`, {
-        headers: {
-          'User-Agent': 'TravelMapIndia/1.0'
+      const response = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${coords.lat}&lon=${coords.lng}`,
+        {
+          signal: controller ? controller.signal : undefined,
+          headers: {
+            'User-Agent': 'TravelMapIndia/1.0'
+          }
         }
-      });
+      );
 
       if (!response.ok) {
         throw new Error(`Reverse geocoding failed: ${response.status}`);
@@ -469,6 +516,8 @@ const MapInner = ({
          locationName = state;
       }
 
+      setCachedReverseGeocode(coordKey, { locationName, state });
+
       const completedLoc = {
         id: `loc-${Date.now()}`,
         lat: coords.lat,
@@ -482,6 +531,9 @@ const MapInner = ({
       saveLocationToDataset(completedLoc);
 
     } catch (error) {
+      if (error && error.name === 'AbortError') {
+        return;
+      }
       console.error("Reverse geocoding failed:", error);
       
       const fallbackLoc = {
@@ -495,6 +547,10 @@ const MapInner = ({
 
       setSelectedLocation(fallbackLoc);
       saveLocationToDataset(fallbackLoc);
+    } finally {
+      if (reverseGeocodeAbortRef.current === controller) {
+        reverseGeocodeAbortRef.current = null;
+      }
     }
   };
 
@@ -533,11 +589,14 @@ const MapInner = ({
     }
   };
 
-  // Cleanup timer on unmount
+  // Cleanup timer and pending requests on unmount
   useEffect(() => {
     return () => {
       if (hideTimerRef.current) {
         clearTimeout(hideTimerRef.current);
+      }
+      if (reverseGeocodeAbortRef.current) {
+        reverseGeocodeAbortRef.current.abort();
       }
     };
   }, []);
@@ -547,45 +606,39 @@ const MapInner = ({
   // Associate real saved memory counts and first available thumbnails per saved location
   const locationMetaMap = useMemo(() => {
     const meta = {};
-    const keyById = Object.create(null);
-    const keyByName = Object.create(null);
+    const keyById = new Map();
+    const keyByName = new Map();
+    const keyByCoords = new Map();
 
     locations.forEach((loc) => {
-      const key =
-        loc.id ||
-        `${Number(loc.lat || 0).toFixed(4)},${Number(loc.lng || 0).toFixed(4)}-${loc.name || ''}`;
+      const coordKey = toRoundedCoordKey(loc.lat || 0, loc.lng || 0);
+      const key = loc.id || `${coordKey}-${loc.name || ''}`;
       meta[key] = { memoryCount: 0, thumbnailUrl: null };
       const resolvedId = resolveLocationId(loc);
-      if (resolvedId) keyById[resolvedId] = key;
-      if (loc.id) keyById[loc.id] = key;
+      if (resolvedId) keyById.set(resolvedId, key);
+      if (loc.id) keyById.set(loc.id, key);
       if (typeof loc.name === 'string' && loc.name.trim()) {
-        keyByName[loc.name.trim().toLowerCase()] = key;
+        keyByName.set(loc.name.trim().toLowerCase(), key);
+      }
+      if (Number.isFinite(Number(loc.lat)) && Number.isFinite(Number(loc.lng))) {
+        keyByCoords.set(coordKey, key);
       }
     });
 
     memories.forEach((memory) => {
       let targetKey = null;
 
-      if (memory.locationId && keyById[memory.locationId]) {
-        targetKey = keyById[memory.locationId];
+      if (memory.locationId && keyById.has(memory.locationId)) {
+        targetKey = keyById.get(memory.locationId);
       } else {
         const coords = resolveMemoryCoordinates(memory, locations);
         if (coords) {
-          const matchedLoc = locations.find(
-            (loc) =>
-              Math.abs(Number(loc.lat) - coords.lat) < 0.0001 &&
-              Math.abs(Number(loc.lng) - coords.lng) < 0.0001
-          );
-          if (matchedLoc) {
-            targetKey =
-              matchedLoc.id ||
-              `${Number(matchedLoc.lat || 0).toFixed(4)},${Number(matchedLoc.lng || 0).toFixed(4)}-${matchedLoc.name || ''}`;
-          }
+          targetKey = keyByCoords.get(toRoundedCoordKey(coords.lat, coords.lng)) || null;
         }
       }
 
       if (!targetKey && typeof memory.locationName === 'string' && memory.locationName.trim()) {
-        targetKey = keyByName[memory.locationName.trim().toLowerCase()] || null;
+        targetKey = keyByName.get(memory.locationName.trim().toLowerCase()) || null;
       }
 
       if (!targetKey || !meta[targetKey]) return;
@@ -788,7 +841,7 @@ const StandaloneMap = ({ onLocationsStatsChange }) => {
   );
 };
 
-const Map = ({
+const TravelMap = ({
   memories = null,
   photoUrls = null,
   onLocationsStatsChange = null,
@@ -805,4 +858,4 @@ const Map = ({
   return <StandaloneMap onLocationsStatsChange={onLocationsStatsChange} />;
 };
 
-export default Map;
+export default TravelMap;

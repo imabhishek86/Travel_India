@@ -8,8 +8,43 @@ const READY_STATE_LABELS = {
 };
 
 let lastConnectionError = null;
+let listenersRegistered = false;
+let shuttingDown = false;
 
 export const isDatabaseConnected = () => mongoose.connection.readyState === 1;
+
+export const registerDatabaseListeners = () => {
+  if (listenersRegistered) {
+    return false;
+  }
+  listenersRegistered = true;
+
+  mongoose.connection.on('reconnected', () => {
+    lastConnectionError = null;
+    console.info('[DB] MongoDB reconnected.');
+  });
+
+  mongoose.connection.on('disconnected', () => {
+    if (!shuttingDown) {
+      lastConnectionError = 'MongoDB connection was interrupted. Attempting to reconnect.';
+      console.warn('[DB] MongoDB disconnected.');
+    }
+  });
+
+  mongoose.connection.on('error', (error) => {
+    lastConnectionError = 'Unable to maintain MongoDB connection.';
+    console.error('[DB] MongoDB runtime error:', error && error.message ? error.message : 'Unknown error');
+  });
+
+  return true;
+};
+
+export const closeDatabase = async () => {
+  shuttingDown = true;
+  if (mongoose.connection.readyState !== 0) {
+    await mongoose.connection.close(false);
+  }
+};
 
 export const getDatabaseStatus = () => {
   const configured = Boolean(process.env.MONGODB_URI && process.env.MONGODB_URI.trim());
@@ -25,6 +60,8 @@ export const getDatabaseStatus = () => {
 
 export const connectDatabase = async () => {
   const mongoUri = process.env.MONGODB_URI ? process.env.MONGODB_URI.trim() : '';
+  shuttingDown = false;
+  registerDatabaseListeners();
 
   if (!mongoUri) {
     lastConnectionError = 'MONGODB_URI is not configured in environment variables.';

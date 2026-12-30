@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { uploadApi } from '../services/api';
@@ -17,6 +17,7 @@ import {
   validateImageFileSelection,
   isCloudPhotoId,
   deleteMemoryPhotosByIds,
+  saveEditedMemoryWithPhotoCleanup,
 } from '../utils/memoryPhotoManager';
 
 const formatBytesLabel = (bytes) => {
@@ -62,6 +63,23 @@ const AddMemoryModal = ({
   const uploadAbortRef = useRef(null);
   const draftClientRequestIdRef = useRef('');
   const unsavedSessionUploadsRef = useRef([]);
+  const committedOriginalPhotoIdsRef = useRef(
+    Array.isArray(initialMemory?.photoIds) ? initialMemory.photoIds : []
+  );
+
+  const handleSafeClose = useCallback(() => {
+    if (!isSaving) {
+      const orphanedUploads = unsavedSessionUploadsRef.current;
+      if (orphanedUploads.length > 0) {
+        unsavedSessionUploadsRef.current = [];
+        deleteMemoryPhotosByIds({
+          photoIds: orphanedUploads.map((p) => p.id),
+          cloudPhotos: orphanedUploads,
+        }).catch(() => {});
+      }
+      onClose();
+    }
+  }, [isSaving, onClose]);
 
   useEffect(() => {
     if (dialogPanelRef.current) {
@@ -82,7 +100,7 @@ const AddMemoryModal = ({
   useEffect(() => {
     const handleKeyDown = (event) => {
       if (event.key === 'Escape' && !isSaving) {
-        onClose();
+        handleSafeClose();
       }
     };
 
@@ -90,7 +108,7 @@ const AddMemoryModal = ({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [onClose, isSaving]);
+  }, [handleSafeClose, isSaving]);
 
   const handlePhotoChange = (event) => {
     const pickedFiles = Array.from(event.target.files || []);
@@ -267,41 +285,41 @@ const AddMemoryModal = ({
       const finalCloudPhotos = [...keptCloudPhotos, ...uploadedPhotos];
 
       if (isEditMode) {
-        const originalPhotoIds = Array.isArray(initialMemory.photoIds)
-          ? initialMemory.photoIds
-          : [];
-        const removedPhotoIds = originalPhotoIds.filter((id) => !finalPhotoIds.includes(id));
+        const { updated, cleanupError } = await saveEditedMemoryWithPhotoCleanup({
+          originalPhotoIds: committedOriginalPhotoIdsRef.current,
+          nextPhotoIds: finalPhotoIds,
+          cloudPhotos: Array.isArray(initialMemory.photos) ? initialMemory.photos : [],
+          performUpdate: async () =>
+            isCloudMemoryRecord
+              ? updateCloudMemory(initialMemory.id, {
+                  title: title.trim(),
+                  description: description.trim(),
+                  visitDate: visitDate.trim(),
+                  photoIds: finalPhotoIds,
+                })
+              : updateMemory(initialMemory.id, {
+                  title,
+                  description,
+                  visitDate,
+                  photoIds: finalPhotoIds,
+                  photos: finalCloudPhotos,
+                }),
+        });
 
-        if (removedPhotoIds.length > 0) {
-          await deleteMemoryPhotosByIds({
-            photoIds: removedPhotoIds,
-            cloudPhotos: Array.isArray(initialMemory.photos) ? initialMemory.photos : [],
-          });
-        }
-
-        let updated;
-        if (isCloudMemoryRecord) {
-          updated = await updateCloudMemory(initialMemory.id, {
-            title: title.trim(),
-            description: description.trim(),
-            visitDate: visitDate.trim(),
-            photoIds: finalPhotoIds,
-          });
-        } else {
-          updated = updateMemory(initialMemory.id, {
-            title,
-            description,
-            visitDate,
-            photoIds: finalPhotoIds,
-            photos: finalCloudPhotos,
-          });
-        }
-
-        if (!updated) {
-          throw new Error('Could not find the memory to update.');
-        }
-
+        committedOriginalPhotoIdsRef.current = finalPhotoIds;
         unsavedSessionUploadsRef.current = [];
+
+        if (cleanupError) {
+          setErrors((prev) => ({
+            ...prev,
+            submit:
+              cleanupError?.message ||
+              'Your memory was saved, but one or more removed photos could not be deleted from storage right now.',
+          }));
+          setIsSaving(false);
+          return;
+        }
+
         if (onMemorySaved) {
           onMemorySaved(updated, 'edit');
         }
@@ -394,20 +412,6 @@ const AddMemoryModal = ({
       }
 
       setIsSaving(false);
-    }
-  };
-
-  const handleSafeClose = () => {
-    if (!isSaving) {
-      const orphanedUploads = unsavedSessionUploadsRef.current;
-      if (orphanedUploads.length > 0) {
-        unsavedSessionUploadsRef.current = [];
-        deleteMemoryPhotosByIds({
-          photoIds: orphanedUploads.map((p) => p.id),
-          cloudPhotos: orphanedUploads,
-        }).catch(() => {});
-      }
-      onClose();
     }
   };
 

@@ -10,6 +10,7 @@ import {
   useMemoriesWithPhotos,
   formatMemoryDate,
 } from '../hooks/useMemoriesWithPhotos';
+import { getOptimizedPhotoUrl } from '../utils/memoryPhotoManager';
 
 const getInitialLocationStats = () => {
   let base = DEFAULT_DEMO_LOCATIONS;
@@ -323,7 +324,7 @@ const Home = () => {
                       <div className="relative h-52 bg-[#E9E3D9]/70 overflow-hidden border-b border-[#E9E3D9]">
                         {thumbnailUrl ? (
                           <img
-                            src={thumbnailUrl}
+                            src={getOptimizedPhotoUrl(thumbnailUrl, 'card')}
                             alt={memory.title}
                             loading="lazy"
                             decoding="async"

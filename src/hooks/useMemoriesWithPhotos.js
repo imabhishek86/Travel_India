@@ -6,10 +6,11 @@ import {
   getAllMemories,
   deleteMemory,
 } from '../utils/memoryStorage';
-import { revokeImageUrls } from '../utils/memoryImageStorage';
+import { revokeImageUrls, getMemoryImagesMap } from '../utils/memoryImageStorage';
 import {
   MONGO_OBJECT_ID_PATTERN,
-  resolveMemoriesPhotoUrls,
+  extractCloudPhotoUrls,
+  collectLocalPhotoIds,
   deleteMemoryPhotosByIds,
 } from '../utils/memoryPhotoManager';
 import {
@@ -40,7 +41,7 @@ export const useMemoriesWithPhotos = () => {
 
   const [localMemories, setLocalMemories] = useState(() => getAllMemories());
   const [cloudSnapshot, setCloudSnapshot] = useState(() => getCloudMemorySnapshot());
-  const [photoUrls, setPhotoUrls] = useState({});
+  const [localPhotoUrls, setLocalPhotoUrls] = useState({});
   const activeUrlsRef = useRef({});
 
   const refreshMemories = useCallback(async () => {
@@ -131,27 +132,51 @@ export const useMemoriesWithPhotos = () => {
     [activeCloudMemories, localMemories]
   );
 
+  const cloudPhotoUrls = useMemo(() => extractCloudPhotoUrls(memories), [memories]);
+
+  const localPhotoIds = useMemo(
+    () => collectLocalPhotoIds(memories, cloudPhotoUrls),
+    [memories, cloudPhotoUrls]
+  );
+
+  const localPhotoIdsJson = useMemo(() => JSON.stringify(localPhotoIds), [localPhotoIds]);
+
   useEffect(() => {
     let isCancelled = false;
+    const localIdsToLoad = JSON.parse(localPhotoIdsJson);
 
-    const loadImages = async () => {
-      const nextUrlMap = await resolveMemoriesPhotoUrls(memories);
+    if (localIdsToLoad.length === 0) {
+      revokeImageUrls(activeUrlsRef.current);
+      activeUrlsRef.current = {};
+      return undefined;
+    }
+
+    const loadLocalImages = async () => {
+      const nextLocalUrlMap = await getMemoryImagesMap(localIdsToLoad);
       if (isCancelled) {
-        revokeImageUrls(nextUrlMap);
+        revokeImageUrls(nextLocalUrlMap);
         return;
       }
 
       revokeImageUrls(activeUrlsRef.current);
-      activeUrlsRef.current = nextUrlMap;
-      setPhotoUrls(nextUrlMap);
+      activeUrlsRef.current = nextLocalUrlMap;
+      setLocalPhotoUrls(nextLocalUrlMap);
     };
 
-    loadImages();
+    loadLocalImages();
 
     return () => {
       isCancelled = true;
     };
-  }, [memories]);
+  }, [localPhotoIdsJson]);
+
+  const photoUrls = useMemo(
+    () => ({
+      ...(localPhotoIds.length > 0 ? localPhotoUrls : {}),
+      ...cloudPhotoUrls,
+    }),
+    [localPhotoIds.length, localPhotoUrls, cloudPhotoUrls]
+  );
 
   useEffect(() => {
     return () => {

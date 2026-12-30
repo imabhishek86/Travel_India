@@ -13,6 +13,7 @@ import {
   useMemoriesWithPhotos,
   formatMemoryDate,
 } from '../hooks/useMemoriesWithPhotos';
+import { getOptimizedPhotoUrl } from '../utils/memoryPhotoManager';
 import {
   BADGE_ACCENT_CLASS,
   CARD_INTERACTIVE_CLASS,
@@ -383,7 +384,7 @@ const Memories = () => {
                           {thumbnailUrl ? (
                             <>
                               <img
-                                src={thumbnailUrl}
+                                src={getOptimizedPhotoUrl(thumbnailUrl, 'card')}
                                 alt={memory.title}
                                 loading="lazy"
                                 decoding="async"

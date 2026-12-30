@@ -15,6 +15,52 @@ export const ALLOWED_IMAGE_MIME_TYPES = new Set([
 
 export const MONGO_OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
 
+const CLOUDINARY_DELIVERY_TRANSFORMS = {
+  thumbnail: 'f_auto,q_auto,c_fill,w_120,h_120',
+  'map-thumbnail': 'f_auto,q_auto,c_fill,w_120,h_120',
+  card: 'f_auto,q_auto,c_limit,w_800',
+  'card-preview': 'f_auto,q_auto,c_limit,w_800',
+};
+
+const CLOUDINARY_UPLOAD_PATH_SEGMENT = '/image/upload/';
+
+export const getOptimizedPhotoUrl = (url, variant = 'card') => {
+  if (typeof url !== 'string') return url;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith('blob:')) {
+    return url;
+  }
+
+  const normalizedVariant = typeof variant === 'string' ? variant.trim().toLowerCase() : 'card';
+  if (normalizedVariant === 'original') {
+    return trimmed;
+  }
+
+  const transform = CLOUDINARY_DELIVERY_TRANSFORMS[normalizedVariant] || CLOUDINARY_DELIVERY_TRANSFORMS.card;
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'res.cloudinary.com') {
+      return url;
+    }
+
+    const segmentIndex = parsed.pathname.indexOf(CLOUDINARY_UPLOAD_PATH_SEGMENT);
+    if (segmentIndex === -1) {
+      return url;
+    }
+
+    const prefix = parsed.pathname.slice(0, segmentIndex + CLOUDINARY_UPLOAD_PATH_SEGMENT.length);
+    const suffix = parsed.pathname.slice(segmentIndex + CLOUDINARY_UPLOAD_PATH_SEGMENT.length);
+    if (!suffix || suffix.startsWith(`${transform}/`)) {
+      return trimmed;
+    }
+
+    return `${parsed.origin}${prefix}${transform}/${suffix}${parsed.search}${parsed.hash}`;
+  } catch {
+    return url;
+  }
+};
+
 export const isCloudPhotoId = (photoId, cloudPhotos = []) => {
   if (typeof photoId !== 'string' || !photoId.trim()) {
     return false;
@@ -43,38 +89,56 @@ export const validateImageFileSelection = (file) => {
   return '';
 };
 
-export const resolveMemoriesPhotoUrls = async (memories = []) => {
+export const extractCloudPhotoUrls = (memories = []) => {
   const cloudUrlMap = {};
-  const localPhotoIds = [];
 
   for (const memory of memories) {
-    if (!memory || typeof memory !== 'object') continue;
-
-    if (Array.isArray(memory.photos)) {
-      for (const photo of memory.photos) {
-        if (
-          photo &&
-          typeof photo.id === 'string' &&
-          photo.id.trim() &&
-          typeof photo.secureUrl === 'string' &&
-          photo.secureUrl.startsWith('https://')
-        ) {
-          cloudUrlMap[photo.id.trim()] = photo.secureUrl;
-        }
-      }
-    }
-
-    if (Array.isArray(memory.photoIds)) {
-      for (const photoId of memory.photoIds) {
-        if (typeof photoId !== 'string' || !photoId.trim()) continue;
-        const normalized = photoId.trim();
-        if (!cloudUrlMap[normalized] && !MONGO_OBJECT_ID_PATTERN.test(normalized)) {
-          localPhotoIds.push(normalized);
-        }
+    if (!memory || typeof memory !== 'object' || !Array.isArray(memory.photos)) continue;
+    for (const photo of memory.photos) {
+      if (
+        photo &&
+        typeof photo.id === 'string' &&
+        photo.id.trim() &&
+        typeof photo.secureUrl === 'string' &&
+        photo.secureUrl.startsWith('https://')
+      ) {
+        cloudUrlMap[photo.id.trim()] = photo.secureUrl;
       }
     }
   }
 
+  return cloudUrlMap;
+};
+
+export const collectLocalPhotoIds = (memories = [], existingCloudUrlMap = null) => {
+  const cloudUrlMap = existingCloudUrlMap || extractCloudPhotoUrls(memories);
+  const seenLocalIds = new Set();
+
+  for (const memory of memories) {
+    if (!memory || typeof memory !== 'object' || !Array.isArray(memory.photoIds)) continue;
+    for (const photoId of memory.photoIds) {
+      if (typeof photoId !== 'string' || !photoId.trim()) continue;
+      const normalized = photoId.trim();
+      if (!cloudUrlMap[normalized] && !MONGO_OBJECT_ID_PATTERN.test(normalized)) {
+        seenLocalIds.add(normalized);
+      }
+    }
+  }
+
+  return Array.from(seenLocalIds).sort();
+};
+
+export const resolveLocalMemoryPhotoUrls = async (memories = []) => {
+  const localPhotoIds = collectLocalPhotoIds(memories);
+  if (localPhotoIds.length === 0) {
+    return {};
+  }
+  return getMemoryImagesMap(localPhotoIds);
+};
+
+export const resolveMemoriesPhotoUrls = async (memories = []) => {
+  const cloudUrlMap = extractCloudPhotoUrls(memories);
+  const localPhotoIds = collectLocalPhotoIds(memories, cloudUrlMap);
   const localUrlMap = localPhotoIds.length > 0 ? await getMemoryImagesMap(localPhotoIds) : {};
   return {
     ...localUrlMap,
@@ -123,4 +187,35 @@ export const deleteMemoryPhotosByIds = async ({ photoIds = [], cloudPhotos = [] 
   if (localIds.length > 0) {
     await deleteMemoryImages(localIds);
   }
+};
+
+export const saveEditedMemoryWithPhotoCleanup = async ({
+  originalPhotoIds = [],
+  nextPhotoIds = [],
+  cloudPhotos = [],
+  performUpdate,
+  performPhotoDelete = deleteMemoryPhotosByIds,
+}) => {
+  const safeOriginalIds = Array.isArray(originalPhotoIds) ? originalPhotoIds : [];
+  const safeNextIds = Array.isArray(nextPhotoIds) ? nextPhotoIds : [];
+  const removedPhotoIds = safeOriginalIds.filter((id) => !safeNextIds.includes(id));
+
+  const updated = await performUpdate();
+  if (!updated) {
+    throw new Error('Could not find the memory to update.');
+  }
+
+  let cleanupError = null;
+  if (removedPhotoIds.length > 0) {
+    try {
+      await performPhotoDelete({
+        photoIds: removedPhotoIds,
+        cloudPhotos: Array.isArray(cloudPhotos) ? cloudPhotos : [],
+      });
+    } catch (error) {
+      cleanupError = error;
+    }
+  }
+
+  return { updated, removedPhotoIds, cleanupError };
 };

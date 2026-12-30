@@ -95,7 +95,9 @@ const assertOwnedPhotoIds = async (photoIds = [], userId) => {
     return [];
   }
 
-  const foundPhotos = await Photo.find({ _id: { $in: photoIds } }).lean();
+  const foundPhotos = await Photo.find({ _id: { $in: photoIds } })
+    .select('_id userId')
+    .lean();
   const foundById = new Map(foundPhotos.map((photo) => [String(photo._id), photo]));
 
   for (const photoId of photoIds) {

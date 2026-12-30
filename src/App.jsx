@@ -1,28 +1,49 @@
-import React from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import React, { Suspense, lazy } from 'react';
+import { BrowserRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import MainLayout from './components/layout/MainLayout';
+import RouteLoadingFallback from './components/ui/RouteLoadingFallback';
+import RouteErrorBoundary from './components/ui/RouteErrorBoundary';
 import Home from './pages/Home';
-import LocationDetails from './pages/LocationDetails';
-import TravelTimeline from './pages/TravelTimeline';
-import MyTravels from './pages/MyTravels';
-import Premium from './pages/Premium';
-import PaymentHistory from './pages/PaymentHistory';
-import Memories from './pages/Memories';
-import MemoryTimeline from './pages/MemoryTimeline';
-import MemoryMap from './pages/MemoryMap';
-import MemoryInsights from './pages/MemoryInsights';
-import MemoryAssistant from './pages/MemoryAssistant';
-import Login from './pages/Login';
-import Register from './pages/Register';
-import Profile from './pages/Profile';
-import About from './pages/About';
 
-function App() {
+const lazyRoute = (importer) =>
+  lazy(() =>
+    importer().catch((err) => {
+      // Retry once for transient network glitches before surfacing to ErrorBoundary
+      return new Promise((resolve) => setTimeout(resolve, 250))
+        .then(() => importer())
+        .catch(() => {
+          throw err;
+        });
+    })
+  );
+
+const LocationDetails = lazyRoute(() => import('./pages/LocationDetails'));
+const TravelTimeline = lazyRoute(() => import('./pages/TravelTimeline'));
+const MyTravels = lazyRoute(() => import('./pages/MyTravels'));
+const Premium = lazyRoute(() => import('./pages/Premium'));
+const PaymentHistory = lazyRoute(() => import('./pages/PaymentHistory'));
+const Memories = lazyRoute(() => import('./pages/Memories'));
+const MemoryTimeline = lazyRoute(() => import('./pages/MemoryTimeline'));
+const MemoryMap = lazyRoute(() => import('./pages/MemoryMap'));
+const MemoryInsights = lazyRoute(() => import('./pages/MemoryInsights'));
+const MemoryAssistant = lazyRoute(() => import('./pages/MemoryAssistant'));
+const Login = lazyRoute(() => import('./pages/Login'));
+const Register = lazyRoute(() => import('./pages/Register'));
+const Profile = lazyRoute(() => import('./pages/Profile'));
+const About = lazyRoute(() => import('./pages/About'));
+
+const AppRoutes = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
+
   return (
-    <AuthProvider>
-      <BrowserRouter>
+    <RouteErrorBoundary
+      resetKey={location.pathname}
+      onReturnHome={() => navigate('/')}
+    >
+      <Suspense fallback={<RouteLoadingFallback />}>
         <Routes>
           {/* Main Application Routes with Centralized Header & Footer */}
           <Route element={<MainLayout />}>
@@ -54,6 +75,16 @@ function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
         </Routes>
+      </Suspense>
+    </RouteErrorBoundary>
+  );
+};
+
+function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <AppRoutes />
       </BrowserRouter>
     </AuthProvider>
   );

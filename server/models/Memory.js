@@ -82,6 +82,7 @@ const memorySchema = new mongoose.Schema(
 );
 
 memorySchema.index({ userId: 1, visitDate: -1, updatedAt: -1 });
+memorySchema.index({ userId: 1, photoIds: 1 });
 memorySchema.index(
   { userId: 1, legacyLocalId: 1 },
   {

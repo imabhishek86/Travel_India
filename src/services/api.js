@@ -15,8 +15,17 @@ const getDefaultApiBaseUrl = () => {
 
 export const API_BASE_URL = (rawBaseUrl.trim() || getDefaultApiBaseUrl()).replace(/\/+$/, '');
 
+export const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
+export const ASSISTANT_REQUEST_TIMEOUT_MS = 25000;
+export const UPLOAD_REQUEST_TIMEOUT_MS = 60000;
+
 // Keep CSRF token only in memory (never in localStorage); auth JWT stays in HttpOnly cookie
 let inMemoryCsrfToken = '';
+let authExpiredBroadcasted = false;
+
+export const resetAuthExpiredBroadcast = () => {
+  authExpiredBroadcasted = false;
+};
 
 const readCookie = (name) => {
   if (typeof document === 'undefined' || !document.cookie) {
@@ -59,10 +68,12 @@ const createHttpApiError = (status, payload, normalizedEndpoint) => {
   if (
     status === 401 &&
     normalizedEndpoint !== '/api/auth/login' &&
-    normalizedEndpoint !== '/api/auth/register'
+    normalizedEndpoint !== '/api/auth/register' &&
+    normalizedEndpoint !== '/api/auth/me'
   ) {
     setInMemoryCsrfToken('');
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && !authExpiredBroadcasted) {
+      authExpiredBroadcasted = true;
       window.dispatchEvent(
         new CustomEvent('travelmap-auth-expired', {
           detail: { code: errorCode, message: errorMessage },
@@ -74,6 +85,12 @@ const createHttpApiError = (status, payload, normalizedEndpoint) => {
   return new ApiError(errorMessage, status, errorCode, errorDetails);
 };
 
+const resolveRequestTimeoutMs = (timeoutMs, fallback = DEFAULT_REQUEST_TIMEOUT_MS) => {
+  if (timeoutMs === null || timeoutMs === false) return 0;
+  const parsed = Number(timeoutMs);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+};
+
 export const apiRequest = async (endpoint, options = {}) => {
   const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   const url = `${API_BASE_URL}${normalizedEndpoint}`;
@@ -81,6 +98,33 @@ export const apiRequest = async (endpoint, options = {}) => {
   const isMutating = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
   const csrfToken = isMutating ? getCsrfToken() : '';
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  const timeoutMs = resolveRequestTimeoutMs(
+    options.timeoutMs,
+    isFormData ? UPLOAD_REQUEST_TIMEOUT_MS : DEFAULT_REQUEST_TIMEOUT_MS
+  );
+
+  const externalSignal = options.signal;
+  if (externalSignal && externalSignal.aborted) {
+    throw new ApiError('Request was cancelled.', 408, 'REQUEST_ABORTED');
+  }
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let didTimeout = false;
+  let timeoutHandle = null;
+  let externalAbortHandler = null;
+
+  if (controller) {
+    if (externalSignal) {
+      externalAbortHandler = () => controller.abort();
+      externalSignal.addEventListener('abort', externalAbortHandler, { once: true });
+    }
+    if (timeoutMs > 0) {
+      timeoutHandle = setTimeout(() => {
+        didTimeout = true;
+        controller.abort();
+      }, timeoutMs);
+    }
+  }
 
   const headers = {
     ...(options.body !== undefined && !isFormData ? { 'Content-Type': 'application/json' } : {}),
@@ -100,11 +144,14 @@ export const apiRequest = async (endpoint, options = {}) => {
             ? options.body
             : JSON.stringify(options.body)
           : undefined,
-      signal: options.signal,
+      signal: controller ? controller.signal : externalSignal,
     });
   } catch (error) {
+    if (didTimeout) {
+      throw new ApiError('Request timed out. Please check your connection and try again.', 408, 'REQUEST_TIMEOUT');
+    }
     if (error && error.name === 'AbortError') {
-      throw new ApiError('Request was cancelled or timed out.', 408, 'REQUEST_ABORTED');
+      throw new ApiError('Request was cancelled.', 408, 'REQUEST_ABORTED');
     }
     const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
     throw new ApiError(
@@ -114,6 +161,13 @@ export const apiRequest = async (endpoint, options = {}) => {
       0,
       'NETWORK_ERROR'
     );
+  } finally {
+    if (timeoutHandle !== null) {
+      clearTimeout(timeoutHandle);
+    }
+    if (externalSignal && externalAbortHandler) {
+      externalSignal.removeEventListener('abort', externalAbortHandler);
+    }
   }
 
   let payload = null;
@@ -153,6 +207,9 @@ export const authApi = {
     if (response?.data?.csrfToken) {
       setInMemoryCsrfToken(response.data.csrfToken);
     }
+    if (response?.data?.user) {
+      resetAuthExpiredBroadcast();
+    }
     return response;
   },
   login: async ({ email, password }, signal) => {
@@ -164,12 +221,18 @@ export const authApi = {
     if (response?.data?.csrfToken) {
       setInMemoryCsrfToken(response.data.csrfToken);
     }
+    if (response?.data?.user) {
+      resetAuthExpiredBroadcast();
+    }
     return response;
   },
   me: async (signal) => {
     const response = await apiRequest('/api/auth/me', { signal });
     if (response?.data?.csrfToken) {
       setInMemoryCsrfToken(response.data.csrfToken);
+    }
+    if (response?.data?.user) {
+      resetAuthExpiredBroadcast();
     }
     return response;
   },
@@ -179,6 +242,7 @@ export const authApi = {
       signal,
     });
     setInMemoryCsrfToken('');
+    resetAuthExpiredBroadcast();
     return response;
   },
 };
@@ -193,6 +257,7 @@ export const sendAssistantChat = ({ message, memoryIds, signal } = {}) =>
       message,
       ...(Array.isArray(memoryIds) && memoryIds.length > 0 ? { memoryIds } : {}),
     },
+    timeoutMs: ASSISTANT_REQUEST_TIMEOUT_MS,
     signal,
   });
 
@@ -211,7 +276,11 @@ export const memoryApi = {
     apiRequest(`/api/memories/${encodeURIComponent(id)}`, { method: 'DELETE', signal }),
 };
 
-const uploadFormDataWithProgress = (endpoint, formData, { onProgress, signal } = {}) => {
+const uploadFormDataWithProgress = (
+  endpoint,
+  formData,
+  { onProgress, signal, timeoutMs = UPLOAD_REQUEST_TIMEOUT_MS } = {}
+) => {
   const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   const url = `${API_BASE_URL}${normalizedEndpoint}`;
   const csrfToken = getCsrfToken();
@@ -220,6 +289,7 @@ const uploadFormDataWithProgress = (endpoint, formData, { onProgress, signal } =
     const xhr = new XMLHttpRequest();
     xhr.open('POST', url, true);
     xhr.withCredentials = true;
+    xhr.timeout = resolveRequestTimeoutMs(timeoutMs, UPLOAD_REQUEST_TIMEOUT_MS);
 
     if (csrfToken) {
       xhr.setRequestHeader('X-CSRF-Token', csrfToken);
@@ -237,7 +307,7 @@ const uploadFormDataWithProgress = (endpoint, formData, { onProgress, signal } =
 
     if (signal) {
       if (signal.aborted) {
-        reject(new ApiError('Request was cancelled or timed out.', 408, 'REQUEST_ABORTED'));
+        reject(new ApiError('Request was cancelled.', 408, 'REQUEST_ABORTED'));
         return;
       }
       signal.addEventListener('abort', onAbort, { once: true });
@@ -285,9 +355,20 @@ const uploadFormDataWithProgress = (endpoint, formData, { onProgress, signal } =
       );
     };
 
+    xhr.ontimeout = () => {
+      cleanupSignal();
+      reject(
+        new ApiError(
+          'Photo upload timed out. Please check your connection and try again.',
+          408,
+          'REQUEST_TIMEOUT'
+        )
+      );
+    };
+
     xhr.onabort = () => {
       cleanupSignal();
-      reject(new ApiError('Request was cancelled or timed out.', 408, 'REQUEST_ABORTED'));
+      reject(new ApiError('Request was cancelled.', 408, 'REQUEST_ABORTED'));
     };
 
     xhr.send(formData);
@@ -295,7 +376,7 @@ const uploadFormDataWithProgress = (endpoint, formData, { onProgress, signal } =
 };
 
 export const uploadApi = {
-  uploadImages: (files, { memoryId, onProgress, signal } = {}) => {
+  uploadImages: (files, { memoryId, onProgress, signal, timeoutMs } = {}) => {
     const fileList = Array.from(files || []).filter(Boolean);
     if (fileList.length === 0) {
       return Promise.reject(
@@ -312,12 +393,17 @@ export const uploadApi = {
     }
 
     if (typeof onProgress === 'function' && typeof XMLHttpRequest !== 'undefined') {
-      return uploadFormDataWithProgress('/api/uploads/images', formData, { onProgress, signal });
+      return uploadFormDataWithProgress('/api/uploads/images', formData, {
+        onProgress,
+        signal,
+        timeoutMs,
+      });
     }
 
     return apiRequest('/api/uploads/images', {
       method: 'POST',
       body: formData,
+      timeoutMs: timeoutMs ?? UPLOAD_REQUEST_TIMEOUT_MS,
       signal,
     });
   },

@@ -71,6 +71,15 @@ const LegacyMigrationModal = ({ onClose, onMigrationComplete }) => {
       dialogRef.current.focus();
     }
 
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     const handleKeyDown = (event) => {
       if (event.key === 'Escape' && !isMigrating) {
         onClose();
@@ -80,9 +89,6 @@ const LegacyMigrationModal = ({ onClose, onMigrationComplete }) => {
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
     };
   }, [onClose, isMigrating]);
 

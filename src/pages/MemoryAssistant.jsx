@@ -59,6 +59,7 @@ const MemoryAssistant = () => {
   const [selectedMemory, setSelectedMemory] = useState(null);
   const [editingMemory, setEditingMemory] = useState(null);
   const [statusMessage, setStatusMessage] = useState('');
+  const [statusVariant, setStatusVariant] = useState('success');
 
   const chatAbortRef = useRef(null);
   const messagesEndRef = useRef(null);
@@ -262,13 +263,23 @@ const MemoryAssistant = () => {
     refreshMemories();
     setEditingMemory(null);
     setSelectedMemory(savedMemory || null);
+    setStatusVariant('success');
     setStatusMessage('Memory updated successfully!');
   };
 
   const handleDeleteMemory = async (memory) => {
-    await deleteMemoryWithImages(memory);
-    setSelectedMemory(null);
-    setStatusMessage('Memory deleted.');
+    try {
+      await deleteMemoryWithImages(memory);
+      setSelectedMemory(null);
+      setStatusVariant('success');
+      setStatusMessage('Memory deleted.');
+    } catch (error) {
+      setSelectedMemory(null);
+      setStatusVariant('error');
+      setStatusMessage(
+        error?.message || 'Unable to delete this memory right now. Please sign in and try again.'
+      );
+    }
   };
 
   const statusBadge = !isAuthenticated ? (
@@ -326,6 +337,7 @@ const MemoryAssistant = () => {
 
         <StatusBanner
           message={statusMessage}
+          variant={statusVariant}
           onDismiss={() => setStatusMessage('')}
         />
 
